@@ -2065,7 +2065,8 @@ function renderPeople(){
   var sv=ui.schoolBulk!=null?ui.schoolBulk:8;
   h+='<div class="callout" style="flex-wrap:wrap;gap:8px"><span><b>장로 · 봉사의 종의 학생 파트</b> (낭독 · 실연 · 보조 · 학생 연설) — 가끔만 들어가게</span>'+
     '<span class="frow" style="margin:0"><select class="gsel" id="schoolBulk" aria-label="학생 파트 간격">'+SCHOOL_GAPS.map(function(g){ return '<option value="'+g+'"'+(sv===g?' selected':'')+'>'+schoolGapLabel(g)+'</option>'; }).join('')+'</select>'+
-    '<button class="btn" data-act="schoolBulk">장로 · 봉사의 종 모두 이렇게</button></span></div>';
+    '<button class="btn" data-act="schoolBulk">장로 · 봉사의 종 모두 이렇게</button>'+
+    '<button class="btn" data-act="schoolBulk" data-v="checked" title="낭독 · 실연 · 보조 · 학생 연설 중 하나라도 이미 ✓인 장로 · 봉사의 종에게만 (체크는 그대로)">이미 체크된 사람만</button></span></div>';
   h+='<div class="tablewrap tall"><table class="stat plist"><thead><tr><th class="nmcol">이름</th><th>구분</th><th>배정</th><th>최소 간격</th><th>학생 파트</th><th>짝 금지</th>'+Sx.ROLES.map(function(r){return '<th class="rc">'+esc(ROLE_SHORT[r.key])+'</th>';}).join('')+'</tr></thead><tbody>';
   live.forEach(function(p,n){
     var i=D.people.indexOf(p);
@@ -2636,9 +2637,11 @@ document.addEventListener('click', function(ev){
     case 'avoidOpen': ui.avoidFor=el.dataset.id; ui.avoidQ=''; break;
     case 'closeAvoid': ui.avoidFor=null; ui.avoidQ=''; break;
     case 'schoolBulk':
-      var gv=parseInt((document.getElementById('schoolBulk')||{}).value,10); if(isNaN(gv)) gv=8; var nS=0; ui.schoolBulk=gv;
-      livePeople().forEach(function(q){ if(!isSenior(q)) return; q.schoolGap=gv; nS++; if(!gv) return; q.roles=q.roles||[]; SCHOOL_ROLES.forEach(function(r){ if(q.roles.indexOf(r)<0) q.roles.push(r); }); });
-      changed(); toast(nS?'장로 · 봉사의 종 '+nS+'명: 학생 파트 '+(gv?schoolGapLabel(gv)+'으로 정했어요':'제한을 모두 풀었어요'):'장로 · 봉사의 종이 없어요'); break;
+      var gv=parseInt((document.getElementById('schoolBulk')||{}).value,10); if(isNaN(gv)) gv=8; var nS=0, onlyC=el.dataset.v==='checked'; ui.schoolBulk=gv;
+      livePeople().forEach(function(q){ if(!isSenior(q)) return;
+        if(onlyC){ if(q.active===false || !SCHOOL_ROLES.some(function(r){ return (q.roles||[]).indexOf(r)>=0; })) return; q.schoolGap=gv; nS++; return; }   // 이미 ✓인 사람만, 체크는 그대로
+        q.schoolGap=gv; nS++; if(!gv) return; q.roles=q.roles||[]; SCHOOL_ROLES.forEach(function(r){ if(q.roles.indexOf(r)<0) q.roles.push(r); }); });
+      changed(); toast(nS?(onlyC?'학생 파트가 이미 체크된 ':'')+'장로 · 봉사의 종 '+nS+'명: 학생 파트 '+(gv?schoolGapLabel(gv)+'으로 정했어요':'제한을 모두 풀었어요'):(onlyC?'학생 파트가 체크된 장로 · 봉사의 종이 없어요':'장로 · 봉사의 종이 없어요')); break;
     case 'avoidToggle': return;
     case 'fsLater': ui.fsHint=false; D.settings.fsLater=true; changed(); break;
     case 'makePlan':
