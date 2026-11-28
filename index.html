@@ -554,6 +554,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
   // 한 사람에 대한 점수와 근거 계산
   function stats(pid, role, date, events) {
     var dRole = Infinity, dAny = Infinity, recent = 0, lastRole = null, lastAny = null, nextRole = null, roleCount = 0;
+    var exactYear = 0, load = 0, lastPair = null, lastPairDate = null;   // 1년 안 같은 역할 횟수, 반년 안 전체 횟수, 마지막 실연/보조
     for (var i = 0; i < events.length; i++) {
       var e = events[i];
       if (e.pid !== pid || e.date === date) continue;
@@ -561,6 +562,9 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
       var ad = Math.abs(diff);
       if (ad < dAny) dAny = ad;
       if (ad <= 28) recent++;
+      if (ad <= 182) load++;
+      if (e.role === role && ad <= 365) exactYear++;
+      if (diff > 0 && (e.role === 'student' || e.role === 'assistant') && (!lastPairDate || e.date > lastPairDate)) { lastPairDate = e.date; lastPair = e.role; }
       if (diff > 0 && (!lastAny || e.date > lastAny)) lastAny = e.date;
       if (fam(e.role) === fam(role)) {
         roleCount++;
@@ -571,8 +575,13 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
     }
     // 같은 역할을 오래 안 했을수록, 최근 배정이 적을수록 높은 점수
     var score = Math.min(dRole, 84) + (dRole === Infinity ? 7 : 0) +
-      2 * Math.min(dAny, 28) - 20 * recent;
-    return { score: score, dRole: dRole, dAny: dAny, recent: recent, lastRole: lastRole, lastAny: lastAny, nextRole: nextRole, roleCount: roleCount };
+      2 * Math.min(dAny, 28) - 20 * recent
+      - 6 * exactYear - 4 * load;                       // 1년 동안 이 역할을, 반년 동안 전체를 많이 했으면 뒤로 (고르게)
+    // 실연 ↔ 보조 번갈아: 지난번에 학생이었으면 이번엔 보조, 보조였으면 학생
+    var alt = 0;
+    if ((role === 'student' || role === 'assistant') && lastPair) alt = lastPair === role ? -30 : 30;
+    score += alt;
+    return { score: score, alt: alt, lastPair: lastPair, exactYear: exactYear, load: load, dRole: dRole, dAny: dAny, recent: recent, lastRole: lastRole, lastAny: lastAny, nextRole: nextRole, roleCount: roleCount };
   }
 
   // 후보 순위 (자동 배정과 선택 창이 같은 기준을 씀)
@@ -1203,6 +1212,7 @@ function renderPicker(){
     if(c.nextRole) meta.push('다음 '+wd(c.nextRole)+' 예정');
     meta.push(c.lastAny?'최근 배정 '+weeksAgo(c.lastAny,w.date):'최근 배정 없음');
     if(c.recent) meta.push('앞뒤 4주 '+c.recent+'회');
+    if(c.lastPair && (pk.s==='main'||pk.s==='asst') && p.kind==='demo') meta.push('지난번 '+(c.lastPair==='student'?'실연':'보조'));
     h+='<button class="cand'+(p[pk.s]===c.person.id?' cur':'')+(c.busy||!c.eligible?' dim':'')+(c.eligible?'':' inel')+'" data-act="choose" data-id="'+c.person.id+'" data-name="'+esc(c.person.name)+'"'+(!c.eligible&&!ui.showAll?' hidden':'')+'><span class="n">'+esc(c.person.name)+
       '</span><span>'+tags+'</span><span class="m">'+esc(meta.join(' · '))+'</span></button>';
   });
