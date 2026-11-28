@@ -1532,7 +1532,12 @@ function inferRoster(grid){
   var haveN={}; livePeople().forEach(function(q){ haveN[q.name.replace(/\s+/g,'')]=1; });
   var list=order.map(function(n){ return {name:n, group:grp[n], have:!!haveN[n]}; }).sort(function(a,b){ return (ord[a.group]-ord[b.group]) || a.name.localeCompare(b.name,'ko'); });
   var wks=raw.map(function(x){ return buildImportedWeek('2000-01-01', x.items, {}); }).filter(Boolean);
-  return {weeks:raw.length, list:list, opMode:openModeOf(wks)};
+  // 날짜 방식: 표의 날짜가 대부분 월요일이면 “월요일”, 아니면 “모임 요일”
+  var dated=raw.filter(function(x){ return x.m; }), dateMode=null;
+  if(dated.length){ var dy=detectYear(grid, dated), mon=0;
+    dated.forEach(function(x){ var y=x.y||dy.yearFor(x); if(new Date(Date.UTC(y,x.m-1,x.d)).getUTCDay()===1) mon++; });
+    dateMode=mon>=dated.length*0.6?'monday':'meeting'; }
+  return {weeks:raw.length, list:list, opMode:openModeOf(wks), dateMode:dateMode};
 }
 // 모든 주를 그 주 월요일이 속한 달로 옮김 (예전 데이터 정리용)
 function regroupMonths(){
@@ -1702,7 +1707,7 @@ function renderImport(){
     else {
       var cg={}; RS.list.forEach(function(r){ cg[r.group]=(cg[r.group]||0)+1; });
       h+='<div class="callout" style="flex-direction:column;align-items:flex-start"><b>'+RS.weeks+'주 기록에서 '+RS.list.length+'명을 찾았어요</b><span>'+Sx.GROUPS.map(function(g){ return g.label+' '+(cg[g.key]||0); }).join(' · ')+
-        ' (했던 파트로 추측했어요. 다음 화면에서 고칠 수 있어요)</span>'+(RS.list.filter(function(r){ return r.have; }).length?'<span>이미 명단에 있는 '+RS.list.filter(function(r){ return r.have; }).length+'명은 빼고 넣어요.</span>':'')+'</div>';
+        ' (했던 파트로 추측했어요. 다음 화면에서 고칠 수 있어요)</span>'+(RS.dateMode?'<span>날짜: 이 임명표는 <b>'+(RS.dateMode==='monday'?'그 주 월요일':'모임 요일')+'</b> 날짜로 적었어요. 우리 회중 날짜 표시도 이렇게 맞춰요.</span>':'')+(RS.list.filter(function(r){ return r.have; }).length?'<span>이미 명단에 있는 '+RS.list.filter(function(r){ return r.have; }).length+'명은 빼고 넣어요.</span>':'')+'</div>';
       h+='<div class="hist">'+RS.list.map(function(r){ return '<span>'+esc(r.name)+' · '+esc(Sx.GROUP[r.group].label)+'</span>'; }).join('')+'</div>';
     }
   }
@@ -2047,7 +2052,7 @@ document.addEventListener('click', function(ev){
       if(bad){ ui.draftErr=true; toast('확인할 줄이 '+bad+'개 있어요. 빨간 줄을 고쳐 주세요'); break; }
       var welcome=ui.draftCtx==='welcome';
       if(welcome && !ui.wopenDecided){ ui.ask={next:'[data-act="dsubmit"]', hint:ui.wopen}; break; }
-      if(welcome){ D.settings.cong=(ui.wcong||'').trim(); D.settings.weekday=ui.wwd!=null?ui.wwd:2; D.settings.openPrayer=ui.wopen||'chair'; }
+      if(welcome){ D.settings.cong=(ui.wcong||'').trim(); D.settings.weekday=ui.wwd!=null?ui.wwd:2; D.settings.openPrayer=ui.wopen||'chair'; if(ui.wdateMode) D.settings.dateMode=ui.wdateMode; }
       var newP=peopleFrom(rows); D.people=D.people.concat(newP); ui.draft=null;
       ui.justAdded={}; newP.forEach(function(q){ ui.justAdded[q.id]=1; });
       if(welcome){
@@ -2147,6 +2152,8 @@ document.addEventListener('click', function(ev){
       ui.draft=keepRows.concat(addL.map(function(r){ return {name:r.name, group:r.group, guess:true}; }));
       if(!ui.draft.length) ui.draft=[{name:'',group:null}];
       toast(addL.length?addL.length+'명을 아래 줄에 채웠어요. 구분을 확인하고 “명단'+(ctxS==='welcome'?' 만들고 시작하기':'에 넣기')+'”를 눌러 주세요':'새로 넣을 이름이 없어요. 모두 이미 명단에 있어요');
+      var dmS=ui.imp.roster.dateMode;
+      if(dmS){ if(ctxS==='welcome') ui.wdateMode=dmS; else if((D.settings.dateMode||'monday')!==dmS){ D.settings.dateMode=dmS; changed(); toast('날짜를 '+(dmS==='monday'?'그 주 월요일':'모임 요일')+'로 보여 주게 바꿨어요 (옛날 임명표와 같게)'); } }
       var opM=ui.imp.roster.opMode;
       if(opM){ if(ctxS==='welcome'){ ui.wopen=opM; ui.wopenDecided=false; } else if((D.settings.openPrayer||'chair')!==opM) setOpenMode(opM,true); }
       ui.imp=null; if(ctxS==='people'){ ui.tab='people'; ui.pview='list'; } break;
