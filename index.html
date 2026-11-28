@@ -63,6 +63,7 @@ nav.tabs button[aria-selected="true"]{color:var(--accent);border-color:var(--acc
 .summary .bad b{color:var(--warn)}
 
 /* 월 헤더 + 주 카드 */
+.undobar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px}.undobar .note{flex:1;min-width:0}
 .monthhead{background:var(--accent);color:var(--accent-fg);font-family:var(--font-ui);font-weight:700;text-align:center;padding:6px;border-radius:6px 6px 0 0;font-size:14px}
 .weeks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:14px}
 .week{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;min-width:0}
@@ -911,6 +912,7 @@ function render(){
   if(ui.exportText!=null) h+=renderExport();
   if(ui.imp) h+=renderImport();
   if(ui.ask) h+=renderAsk();
+  if(ui.reflow && ui.tab==='plan') h+=renderReflow();
   if(ui.avoidFor && ui.tab==='people') h+=renderAvoid();
   if(ui.modal && ui.tab==='plan' && ui.month && D.months[ui.month]) h+=renderModal();
   if(ui.wed!=null && ui.tab==='plan' && D.months[ui.month] && D.months[ui.month].weeks[ui.wed]) h+=renderWeekEditor();
@@ -967,6 +969,7 @@ function renderPlan(){
   if(ui.planMore) h+='<div class="more">'+extra+'</div>';
   if(FS.ok && FS.state==='off' && ui.fsHint) h+=fsCallout();
   if(FS.ok && FS.state==='need') h+='<div class="callout warn"><span>파일 자동 저장이 멈춰 있어요 ('+esc(FS.name)+'). 브라우저를 다시 열면 한 번 허락이 필요해요.</span><button class="btn primary" data-act="fsResume">다시 켜기</button></div>';
+  if(ui.undo && ui.undo.length) h+='<div class="undobar"><button class="btn" data-act="undo" title="Ctrl+Z / ⌘Z">↶ 되돌리기</button><span class="note">'+esc(ui.undo[ui.undo.length-1].label)+' 전으로'+(ui.undo.length>1?' · '+ui.undo.length+'번까지 되돌릴 수 있어요':'')+'</span></div>';
   h+='<div class="monthhead">'+mlabel(ui.month)+'</div><div class="weeks" style="margin-top:10px">';
   M.weeks.forEach(function(w,wi){ h+=renderWeek(w,wi); });
   h+='</div>';
@@ -1202,6 +1205,45 @@ function renderAsk(){
     '<button class="btn'+(hint==='separate'?' primary':'')+'" data-act="askOpen" data-v="separate"><b>다른 사람이 함</b><small>시작 기도를 따로 배정해요</small></button></div>'+
     '<footer><span class="spacer"></span><button class="btn" data-act="closeAsk">취소</button></footer></div></div>';
 }
+/* 되돌리기: 계획표를 바꾸기 직전 상태를 남겨 둠 (이 창을 닫으면 사라짐) */
+function pushUndo(label){
+  ui.undo=ui.undo||[]; ui.undo.push({label:label, months:JSON.stringify(D.months), month:ui.month});
+  if(ui.undo.length>20) ui.undo.shift();
+}
+function doUndo(){
+  var u=ui.undo&&ui.undo.pop(); if(!u){ toast('되돌릴 것이 없어요'); return; }
+  D.months=JSON.parse(u.months); ui.month=D.months[u.month]?u.month:monthKeys().slice(-1)[0]||null; ui.picker=null; ui.reflow=null;
+  changed(); render(); toast('되돌렸어요 · '+u.label+' 전으로');
+}
+// 직접 바꾼 주보다 뒤의, 자동 배정으로 채운 주 (지난 주·가져온 기록·직접 쓴 기록 달은 빼고)
+function laterWeeks(date){
+  var t=today(), out=[];
+  monthKeys().forEach(function(k){ var M=D.months[k]; if(M.history) return;
+    M.weeks.forEach(function(w){ if(w.skip || w.imported || w.manualHist || w.date<=date || w.date<t) return; out.push({k:k, w:w}); }); });
+  return out;
+}
+function reflowSlots(){ return D.settings.openPrayer==='separate'?['main','asst','openPrayer']:['main','asst']; }
+function canReflow(date){
+  return laterWeeks(date).some(function(x){ return x.w.parts.some(function(p){ return reflowSlots().some(function(s){ return Sx.slotRole(p,s) && !(p.lock&&p.lock[s]) && !Sx.isNeedsPart(p); }); }); });
+}
+// 뒤의 주: 📌 고정 안 된 칸을 비우고 지금 배정을 기준으로 다시 자동 배정
+function reflowAfter(date){
+  var before={}, touched={}, n=0, FILL=reflowSlots();
+  laterWeeks(date).forEach(function(x){ x.w.parts.forEach(function(p){ FILL.forEach(function(s){
+    if(!Sx.slotRole(p,s) || (p.lock&&p.lock[s]) || Sx.isNeedsPart(p)) return;
+    before[p.id+':'+s]=p[s]||null; p[s]=null; touched[x.k]=1; }); }); });
+  Object.keys(touched).sort().forEach(function(k){ Sx.autoAssign(D,k,{keepFilled:true}); });
+  laterWeeks(date).forEach(function(x){ x.w.parts.forEach(function(p){ FILL.forEach(function(s){ var key=p.id+':'+s; if(key in before && before[key]!==(p[s]||null)) n++; }); }); });
+  return n;
+}
+function renderReflow(){
+  var R=ui.reflow, n=laterWeeks(R.date).length;
+  return '<div class="ov" data-act="reflowNo"><div class="sheet confirm" data-stop="1" role="alertdialog" aria-modal="true" aria-labelledby="rfT">'+
+    '<header><h3 id="rfT">뒤의 주 배정도 다시 맞출까요?</h3><p>'+esc(R.label)+'<br>바꾼 내용에 맞춰 뒤의 '+n+'주를 다시 자동 배정하면, 같은 사람이 너무 자주 들어가거나 빠지지 않게 고르게 맞춰져요. 📌 직접 고른 칸과 지난 주는 그대로예요.</p></header>'+
+    '<footer><span class="spacer"></span><button class="btn" data-act="reflowNo">이 칸만 바꾸기</button><button class="btn primary" data-act="reflowYes">뒤의 주도 다시 맞추기</button></footer></div></div>';
+}
+function askReflow(w, label){ if(canReflow(w.date)) ui.reflow={date:w.date, label:label}; }
+function slotLabel(w,p,s){ return wd(w.date)+' '+(s==='openPrayer'?'시작 기도':s==='asst'?(p.kind==='cbs'?'낭독':'보조'):splitTitle(p.title).name.replace(/^사회$/,'사회')); }
 // 한 번 더 묻는 창
 function renderModal(){
   var M=D.months[ui.month], st=monthState(M), m;
@@ -2340,7 +2382,7 @@ function curWeekPart(el){ var M=D.months[ui.month]; var w=M.weeks[+el.dataset.w]
 
 document.addEventListener('click', function(ev){
   var el=ev.target.closest('[data-act]'); if(!el) return;
-  if(el.dataset.act==='closePicker' || el.dataset.act==='closeExport' || el.dataset.act==='closeWed' || el.dataset.act==='closeModal' || el.dataset.act==='closeImp' || el.dataset.act==='closeAsk' || el.dataset.act==='closeAvoid'){
+  if(el.dataset.act==='closePicker' || el.dataset.act==='closeExport' || el.dataset.act==='closeWed' || el.dataset.act==='closeModal' || el.dataset.act==='closeImp' || el.dataset.act==='closeAsk' || el.dataset.act==='closeAvoid' || el.dataset.act==='reflowNo'){
     if(ev.target.closest('[data-stop]') && el.classList.contains('ov')) return;
   }
   var a=el.dataset.act, M=ui.month&&D.months[ui.month], x, i;
@@ -2475,6 +2517,11 @@ document.addEventListener('click', function(ev){
       ui.ask=null; render();
       var nb2=nextSel&&document.querySelector(nextSel); if(nb2) nb2.click(); return;
     case 'closeAsk': ui.ask=null; break;
+    case 'undo': doUndo(); return;
+    case 'reflowNo': ui.reflow=null; break;
+    case 'reflowYes':
+      var rf=ui.reflow; ui.reflow=null; if(!rf) break; pushUndo('뒤의 주 다시 맞춤');
+      var nR=reflowAfter(rf.date); changed(); toast(nR?'뒤의 주에서 '+nR+'칸을 다시 맞췄어요 · 마음에 안 들면 “되돌리기”':'뒤의 주는 바뀐 칸이 없어요'); break;
     case 'avoidOpen': ui.avoidFor=el.dataset.id; ui.avoidQ=''; break;
     case 'closeAvoid': ui.avoidFor=null; ui.avoidQ=''; break;
     case 'schoolBulk':
@@ -2505,7 +2552,7 @@ document.addEventListener('click', function(ev){
     case 'auto':
       if(M && M.history){ toast('지난 기록 달은 자동 배정하지 않아요. 이름을 눌러 직접 넣어 주세요'); return; }
       if(!D.settings.openPrayer){ ui.ask={next:'.planfoot [data-act="auto"]'}; break; }
-      var r=Sx.autoAssign(D, ui.month, {});
+      pushUndo(mlabel(ui.month)+' 자동 배정'); var r=Sx.autoAssign(D, ui.month, {});
       M.ready=true; changed(); toast(r.filled+'칸을 채웠어요'+(r.empty?' · 맡을 사람이 없어 '+r.empty+'칸이 비었어요':'')); break;
     case 'lockAll':
       M.weeks.forEach(function(w){ w.parts.forEach(function(p){ p.lock=p.lock||{}; if(p.main) p.lock.main=true; if(p.asst) p.lock.asst=true; }); });
@@ -2526,7 +2573,7 @@ document.addEventListener('click', function(ev){
     case 'delMonth': ui.modal='delMonth'; break;
     case 'clearMonth': ui.modal='clearMonth'; break;
     case 'closeModal': ui.modal=null; break;
-    case 'clearMonthYes': ui.modal=null;
+    case 'clearMonthYes': ui.modal=null; pushUndo(mlabel(ui.month)+' 모두 비우기');
       M.weeks.forEach(function(w){ w.parts.forEach(function(p){ p.main=null; p.asst=null; p.openPrayer=null; p.lock={main:false,asst:false}; }); });
       ui.confirm=null; changed(); toast(mlabel(ui.month)+' 배정을 모두 비웠어요. “자세히 보기”의 자동 배정으로 다시 채울 수 있어요'); break;
     case 'delMonthYes': ui.modal=null; delete D.months[ui.month]; ui.month=monthKeys().slice(-1)[0]||null; ui.confirm=null; changed(); break;
@@ -2537,14 +2584,17 @@ document.addEventListener('click', function(ev){
       var tv=(document.getElementById('pq')||{}).value; tv=(tv||'').trim(); if(!tv) return;
       x=M.weeks[ui.picker.w].parts[ui.picker.p];
       var exact=livePeople().filter(function(q){return q.name.replace(/\s+/g,'')===tv.replace(/\s+/g,'')})[0];
-      x[ui.picker.s]=exact?exact.id:'txt:'+tv; x.lock=x.lock||{}; x.lock[ui.picker.s]=true; ui.picker=null; changed(); toast(tv+' 넣었어요'); break;
+      var wT=M.weeks[ui.picker.w], lbT=slotLabel(wT,x,ui.picker.s)+' → '+(exact?exact.name:tv); pushUndo(lbT);
+      x[ui.picker.s]=exact?exact.id:'txt:'+tv; x.lock=x.lock||{}; x.lock[ui.picker.s]=true; ui.picker=null; changed(); toast(tv+' 넣었어요'); askReflow(wT, lbT); break;
     case 'choose':
       x=M.weeks[ui.picker.w].parts[ui.picker.p];
+      var wC=M.weeks[ui.picker.w], lbC=slotLabel(wC,x,ui.picker.s)+' → '+(el.dataset.name||''); if(x[ui.picker.s]!==el.dataset.id) pushUndo(lbC); else wC=null;
       x[ui.picker.s]=el.dataset.id; x.lock=x.lock||{}; x.lock[ui.picker.s]=true;
+      if(wC) askReflow(wC, lbC);
       if(ui.picker.s==='main' && x.asst && Sx.KINDS[x.kind].sameGender){ var pmm=pm(); if(pmm[x.asst]&&pmm[x.main]&&pmm[x.asst].gender!==pmm[x.main].gender && !x.lock.asst) x.asst=null; }
       ui.picker=null; changed(); break;
     case 'openDefault': x=M.weeks[ui.picker.w].parts[ui.picker.p]; x.openPrayer=null; ui.picker=null; changed(); toast('시작 기도를 사회자가 해요'); break;
-    case 'clearSlot': x=M.weeks[ui.picker.w].parts[ui.picker.p]; x[ui.picker.s]=null; x.lock=x.lock||{}; x.lock[ui.picker.s]=true; ui.picker=null; changed(); break;
+    case 'clearSlot': x=M.weeks[ui.picker.w].parts[ui.picker.p]; var wX=M.weeks[ui.picker.w], lbX=slotLabel(wX,x,ui.picker.s)+' 비움'; pushUndo(lbX); askReflow(wX, lbX); x[ui.picker.s]=null; x.lock=x.lock||{}; x.lock[ui.picker.s]=true; ui.picker=null; changed(); break;
     case 'unlockSlot': x=M.weeks[ui.picker.w].parts[ui.picker.p]; x.lock=x.lock||{}; x.lock[ui.picker.s]=false; ui.picker=null; changed(); toast('다음 자동 배정 때 이 칸을 다시 채워요'); break;
     case 'showAll': ui.showAll=el.checked; filterCands(); return;
     case 'manualSave': x=M.weeks[ui.picker.w].parts[ui.picker.p]; x.text=document.getElementById('manualName').value.trim(); ui.picker=null; changed(); break;
@@ -2749,6 +2799,8 @@ document.addEventListener('keydown', function(ev){
     if(i===ui.draft.length-1){ ui.draft.push({name:'',group:null}); render(); }
     var nx=document.getElementById('dn'+(i+1)); if(nx) nx.focus(); return;
   }
+  if((ev.metaKey||ev.ctrlKey) && !ev.shiftKey && (ev.key==='z'||ev.key==='Z') && ui.tab==='plan' && !/^(INPUT|TEXTAREA|SELECT)$/.test((ev.target&&ev.target.tagName)||'') && ui.undo && ui.undo.length){ ev.preventDefault(); doUndo(); return; }
+  if(ev.key==='Escape' && ui.reflow){ ui.reflow=null; render(); return; }
   if(ev.key==='Escape' && (ui.picker||ui.exportText!=null||ui.wed!=null||ui.modal||ui.imp||ui.avoidFor)){ ui.avoidFor=null; ui.picker=null; ui.exportText=null; ui.wed=null; ui.modal=null; ui.imp=null; render(); }
   if(ev.key==='Enter' && ev.target.id==='newName'){ var b=document.querySelector('[data-act="addPerson"][data-g="M"]'); if(b) b.click(); }
   if(ev.key==='Enter' && ev.target.id==='manualName'){ var s=document.querySelector('[data-act="manualSave"]'); if(s) s.click(); }
