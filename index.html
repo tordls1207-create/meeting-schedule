@@ -312,6 +312,7 @@ table.plist td .na{color:var(--line)}
 .askopts .btn small{font-size:12px;opacity:.85}
 .opcb{display:inline-flex;gap:6px;align-items:center}
 .chip.hist{border-style:dashed}
+.callout.setup{border:1px solid var(--accent)}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px;z-index:60}
 textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:8px}
 @media (prefers-reduced-motion:no-preference){.nm,.chip,.btn,.cand{transition:background-color .12s,border-color .12s}}
@@ -889,7 +890,8 @@ function renderPlan(){
   h+='<button class="chip add" data-act="addPrevMonth" title="지난 임명표를 직접 넣을 주를 만들어요">＋ '+(mpw?esc(mlabel(mpw.k))+' 지난 '+mpw.weeks.length+'주':esc(mlabel(prevMonthKey())))+' (지난 기록)</button>';
   keys.forEach(function(k){ h+='<button class="chip'+(D.months[k].history?' hist':'')+'" data-act="month" data-v="'+k+'" aria-pressed="'+(ui.month===k)+'">'+mlabel(k)+'</button>'; });
   h+='<button class="chip add" data-act="addMonth">＋ '+esc(nextMonthKey()?mlabel(nextMonthKey()):'')+' 추가</button></div>';
-  if(!ui.month || !D.months[ui.month]){ return h+'<div class="callout">아직 계획표가 없어요. 위의 “추가”를 눌러 첫 달을 만드세요.</div>'; }
+  if(!ui.month || !D.months[ui.month]){ if(!monthKeys().length) return h+'<div class="callout"><span>아직 계획표가 없어요. 명단 설정을 마쳤으면 이번 주부터 계획표를 만들어요.</span><button class="btn primary" data-act="makePlan">계획표 만들기 ▶</button></div>';
+    return h+'<div class="callout">아직 계획표가 없어요. 위의 “추가”를 눌러 첫 달을 만드세요.</div>'; }
   var M=D.months[ui.month];
   var st=monthState(M);
   var head=h;
@@ -1835,7 +1837,9 @@ function renderPeople(){
            :'<button class="x" data-act="rdel" data-id="'+p.id+'" title="명단에서 빼기" aria-label="명단에서 빼기">×</button>')+
       (p.note?'<span class="msg">'+esc(p.note)+'</span>':'')+(p.active===false?'<span class="msg" style="color:var(--muted)">배정에서 제외됨</span>':'')+'</div>';
   });
-  var h='<nav class="subtabs" role="tablist" aria-label="명단 보기">'+[['list','명단'],['detail','자세히']].map(function(t){
+  var h='';
+  if(ui.setupPending || !monthKeys().length) h+='<div class="callout setup"><span><b>처음 설정</b> · '+(ui.pview==='detail'?'사람마다 맡을 파트(✓), 최소 간격, 배정 여부를 확인하세요. 구분에 맞춰 미리 체크돼 있어요.':'명단이 맞는지 확인하고 “자세히”에서 사람마다 맡을 파트를 확인하세요.')+' 다 됐으면 계획표를 만들어요.</span><button class="btn primary" data-act="makePlan">계획표 만들기 ▶</button></div>';
+  h+='<nav class="subtabs" role="tablist" aria-label="명단 보기">'+[['list','명단'],['detail','자세히']].map(function(t){
     return '<button role="tab" data-act="pview" data-v="'+t[0]+'" aria-selected="'+((ui.pview||'list')===t[0])+'">'+t[1]+'</button>'; }).join('')+'</nav>';
   if((ui.pview||'list')==='list'){
     if(FS.ok && FS.state==='off' && !D.settings.fsLater) h+=fsCallout();
@@ -2082,26 +2086,13 @@ document.addEventListener('click', function(ev){
       if(!rows.length && !bad){ toast('이름을 한 명 이상 적어 주세요'); return; }
       if(bad){ ui.draftErr=true; toast('확인할 줄이 '+bad+'개 있어요. 빨간 줄을 고쳐 주세요'); break; }
       var welcome=ui.draftCtx==='welcome';
-      if(welcome && !ui.wopenDecided){ ui.ask={next:'[data-act="dsubmit"]', hint:ui.wopen}; break; }
-      if(welcome){ D.settings.cong=(ui.wcong||'').trim(); D.settings.weekday=ui.wwd!=null?ui.wwd:2; D.settings.openPrayer=ui.wopen||'chair'; if(ui.wdateMode) D.settings.dateMode=ui.wdateMode; }
+      if(welcome){ D.settings.cong=(ui.wcong||'').trim(); D.settings.weekday=ui.wwd!=null?ui.wwd:2; if(ui.wopenDecided) D.settings.openPrayer=ui.wopen; if(ui.wdateMode) D.settings.dateMode=ui.wdateMode; }
       var newP=peopleFrom(rows); D.people=D.people.concat(newP); ui.draft=null;
       ui.justAdded={}; newP.forEach(function(q){ ui.justAdded[q.id]=1; });
       if(welcome){
-        // 명단을 넣으면 바로 다음 달 계획표 만들기로 넘어감
-        var impN=0;
-        if(ui.pendingImport){
-          // 옛날 임명표로 시작: 새로 짜지 않고 가져온 그대로 보여 줌
-          var pvS=importPreview(ui.pendingImport.grid, ui.pendingImport.year); impN=applyImport(pvS.weeks); ui.pendingImport=null;
-          if(impN){ ui.month=pvS.weeks[pvS.weeks.length-1].date.slice(0,7); ui.tab='plan'; ui.wed=null; ui.confirm=null; ui.fsHint=true;
-            changed(); toast(rows.length+'명과 임명표 '+impN+'주를 그대로 넣었어요. 다음 달은 “＋ 추가”를 누르면 이 기록을 보고 짜요'); break; }
-        }
-        // 첫 계획: 이번 주부터. 이번 달에 남은 주가 1주뿐이면 다음 달도 같이 만듦
-        var tdy=today(), kA=mondayKey(tdy).slice(0,7), made=[];
-        if(!D.months[kA]){ var pA=kA.split('-'), MA=Sx.makeMonth(+pA[0],+pA[1],D.settings.weekday,D.settings.dateMode==='meeting'); MA.weeks=MA.weeks.filter(function(w){ return w.date>=tdy; }); if(MA.weeks.length){ D.months[kA]=MA; applyProgramsToMonth(kA,false); made.push(kA); } }
-        if(!D.months[kA] || D.months[kA].weeks.length<2){ var kB=nextMonthKey(), pB=kB.split('-'); if(!D.months[kB]){ D.months[kB]=Sx.makeMonth(+pB[0],+pB[1],D.settings.weekday,D.settings.dateMode==='meeting'); applyProgramsToMonth(kB,false); made.push(kB); } }
-        var rr={empty:0}; made.forEach(function(k){ var r1=Sx.autoAssign(D,k,{}); rr.empty+=r1.empty; });
-        ui.month=made[made.length-1]||monthKeys().slice(-1)[0]; ui.tab='plan'; ui.wed=null; ui.confirm=null; ui.fsHint=true;
-        changed(); toast(rows.length+'명'+(impN?', 지난 '+impN+'주 기록':'')+'으로 '+mlabel(ui.month)+' 계획표를 만들었어요'+(rr.empty?' · 맡을 사람이 없어 '+rr.empty+'칸이 비었어요':'')); break;
+        // 명단을 넣으면 먼저 “명단 → 자세히”에서 사람마다 설정을 확인하고, 그다음 계획표를 만듦
+        ui.tab='people'; ui.pview='detail'; ui.setupPending=true; ui.justAdded=null;
+        changed(); toast(rows.length+'명을 넣었어요. 사람마다 맡을 파트를 확인한 뒤 “계획표 만들기”를 눌러 주세요'); break;
       }
       changed(); toast(rows.length+'명을 넣었어요. 다음 자동 배정부터 들어가요'); break;
     case 'rgroup':
@@ -2214,6 +2205,16 @@ document.addEventListener('click', function(ev){
       var nb2=nextSel&&document.querySelector(nextSel); if(nb2) nb2.click(); return;
     case 'closeAsk': ui.ask=null; break;
     case 'fsLater': ui.fsHint=false; D.settings.fsLater=true; changed(); break;
+    case 'makePlan':
+      if(!D.settings.openPrayer){ ui.ask={next:'[data-act="makePlan"]', hint:ui.wopen}; break; }
+      // 첫 계획: 이번 주부터. 이번 달에 남은 주가 1주뿐이면 다음 달도 같이 만듦
+      var tdy=today(), kA=mondayKey(tdy).slice(0,7), made=[];
+      if(!D.months[kA]){ var pA=kA.split('-'), MA=Sx.makeMonth(+pA[0],+pA[1],D.settings.weekday,D.settings.dateMode==='meeting'); MA.weeks=MA.weeks.filter(function(w){ return w.date>=tdy; }); if(MA.weeks.length){ D.months[kA]=MA; applyProgramsToMonth(kA,false); made.push(kA); } }
+      if(!D.months[kA] || D.months[kA].weeks.length<2){ var kB=nextMonthKey(), pB=kB.split('-'); if(!D.months[kB]){ D.months[kB]=Sx.makeMonth(+pB[0],+pB[1],D.settings.weekday,D.settings.dateMode==='meeting'); applyProgramsToMonth(kB,false); made.push(kB); } }
+      regroupMonths();
+      var rr={empty:0}; made.forEach(function(k){ if(D.months[k]){ var r1=Sx.autoAssign(D,k,{}); rr.empty+=r1.empty; } });
+      ui.month=monthKeys().slice(-1)[0]; ui.tab='plan'; ui.wed=null; ui.confirm=null; ui.fsHint=true; ui.setupPending=false;
+      changed(); toast(mlabel(ui.month)+' 계획표를 만들었어요'+(rr.empty?' · 맡을 사람이 없어 '+rr.empty+'칸이 비었어요':'')); break;
     case 'addPrevMonth':
       var histWk=function(w){ var pg=progFor(w); if(pg) applyProgram(w,pg); w.edited=true; w.manualHist=true; w.parts.forEach(function(p){ p.lock={main:true,asst:true}; }); return w; };
       var mpw2=missingPastWeeks(), kp;
