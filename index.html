@@ -522,11 +522,14 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
     return !!(a && b && a !== b && (((a.avoid || []).indexOf(b.id) >= 0) || ((b.avoid || []).indexOf(a.id) >= 0)));
   }
 
+  // 성별: 저장된 값이 없으면 구분(자매 → 여자, 그 밖 → 남자)으로
+  function genderOf(p) { return p ? (p.gender || (GROUP[groupOf(p)] || {}).gender || null) : null; }
+
   function eligible(person, role, opts) {
     if (!person || person.active === false) return false;
     if ((person.roles || []).indexOf(role) < 0) return false;
-    if (ROLE[role] && ROLE[role].male && person.gender !== 'M') return false;
-    if (opts.gender && person.gender !== opts.gender) return false;
+    if (ROLE[role] && ROLE[role].male && genderOf(person) !== 'M') return false;
+    if (opts.gender && genderOf(person) !== opts.gender) return false;
     if (opts.date && (person.away || []).indexOf(opts.date) >= 0) return false;
     return true;
   }
@@ -563,7 +566,12 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
     var people = data.people || [];
     var pm = personMap(data);
     var gender = null;
-    if (slot === 'asst' && KINDS[part.kind].sameGender && part.main && pm[part.main]) gender = pm[part.main].gender;
+    // 실연은 형제는 형제끼리, 자매는 자매끼리: 학생을 고를 때도 이미 정해진 보조자와 맞춤
+    if (KINDS[part.kind].sameGender) {
+      // 보조자가 📌 고정이면 학생을 그 성별로, 아니면 학생을 먼저 고르고 성별이 다른 보조자는 비워 다시 고름
+      var mate = slot === 'asst' ? part.main : (slot === 'main' && part.lock && part.lock.asst) ? part.asst : null;
+      if (mate && pm[mate]) gender = genderOf(pm[mate]);
+    }
     var used = weekPids(week, part, slot);
     var other = slot === 'main' ? part.asst : part.main;
     var rng = opts.rng;
@@ -629,6 +637,10 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
           var pick = list.length ? list[0] : null;
           if (pick) {
             p[slot] = pick.person.id;
+            // 학생을 새로 정했는데 남아 있던 보조자와 성별이 다르면 (고정 안 된) 보조자를 비워 다시 고름
+            if (slot === 'main' && KINDS[p.kind].sameGender && p.asst && !(p.lock && p.lock.asst)) {
+              var pmA = personMap(data); if (pmA[p.asst] && genderOf(pmA[p.asst]) !== genderOf(pick.person)) p.asst = null;
+            }
             events.push({ pid: pick.person.id, role: role, date: w.date, partId: p.id, slot: slot });
             filled++;
           } else empty++;
@@ -657,7 +669,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
         else if ((person.away || []).indexOf(week.date) >= 0) out[key] = '불참 날짜';
         else if ((person.roles || []).indexOf(role) < 0) out[key] = '자격 미체크';
         else if (slot === 'asst' && p.main && pm[p.main] && !pm[p.main].deleted && avoids(pm[p.main], person)) out[key] = '짝 금지';
-        else if (slot === 'asst' && KINDS[p.kind].sameGender && p.main && pm[p.main] && !pm[p.main].deleted && pm[p.main].gender !== person.gender) out[key] = '성별 다름';
+        else if (slot === 'asst' && KINDS[p.kind].sameGender && p.main && pm[p.main] && !pm[p.main].deleted && genderOf(pm[p.main]) !== genderOf(person)) out[key] = '성별 다름';
         else if (events && person.minGap > 1 && events.some(function (e) { return e.pid === pid && e.date !== week.date && Math.abs(daysBetween(e.date, week.date)) < person.minGap * 7; })) out[key] = person.minGap + '주 간격 안 됨';
       });
     });
@@ -668,7 +680,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
     ROLES: ROLES, ROLE: ROLE, KINDS: KINDS, GROUPS: GROUPS, GROUP: GROUP, groupOf: groupOf, parseRoster: parseRoster, DEFAULT_PARTS: DEFAULT_PARTS,
     uid: uid, makePart: makePart, defaultParts: defaultParts, makeMonth: makeMonth, meetingDates: meetingDates,
     slotRole: slotRole, collectEvents: collectEvents, rank: rank, stats: stats, autoAssign: autoAssign,
-    issues: issues, avoids: avoids, SLOTS: SLOTS, isNeedsPart: isNeedsPart, daysBetween: daysBetween, personMap: personMap, mulberry32: mulberry32
+    issues: issues, avoids: avoids, genderOf: genderOf, SLOTS: SLOTS, isNeedsPart: isNeedsPart, daysBetween: daysBetween, personMap: personMap, mulberry32: mulberry32
   };
 });
 
