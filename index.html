@@ -2066,6 +2066,8 @@ function renderPeople(){
   h+='<div class="callout" style="flex-wrap:wrap;gap:8px"><span><b>장로 · 봉사의 종의 학생 파트</b> (낭독 · 실연 · 보조 · 학생 연설) — 가끔만 들어가게</span>'+
     '<span class="frow" style="margin:0"><select class="gsel" id="schoolBulk" aria-label="학생 파트 간격">'+SCHOOL_GAPS.map(function(g){ return '<option value="'+g+'"'+(sv===g?' selected':'')+'>'+schoolGapLabel(g)+'</option>'; }).join('')+'</select>'+
     '<button class="btn" data-act="schoolBulk">장로 · 봉사의 종 모두 이렇게</button>'+
+    '<button class="btn danger" data-act="schoolOff" title="장로 · 봉사의 종 모두 낭독 · 실연 · 보조 · 학생 연설 ✓를 끔">모두 체크 취소</button>'+
+    (ui.schoolPrev?'<button class="btn" data-act="schoolUndo">↶ 체크 되돌리기</button>':'')+
     '<button class="btn" data-act="schoolBulk" data-v="checked" title="낭독 · 실연 · 보조 · 학생 연설 중 하나라도 이미 ✓인 장로 · 봉사의 종에게만 (체크는 그대로)">이미 체크된 사람만</button></span></div>';
   h+='<div class="tablewrap tall"><table class="stat plist"><thead><tr><th class="nmcol">이름</th><th>구분</th><th>배정</th><th>최소 간격</th><th>학생 파트</th><th>짝 금지</th>'+Sx.ROLES.map(function(r){return '<th class="rc">'+esc(ROLE_SHORT[r.key])+'</th>';}).join('')+'</tr></thead><tbody>';
   live.forEach(function(p,n){
@@ -2636,7 +2638,16 @@ document.addEventListener('click', function(ev){
       var nR=reflowAfter(rf.date); changed(); toast(nR?'뒤의 주에서 '+nR+'칸을 다시 맞췄어요 · 마음에 안 들면 “되돌리기”':'뒤의 주는 바뀐 칸이 없어요'); break;
     case 'avoidOpen': ui.avoidFor=el.dataset.id; ui.avoidQ=''; break;
     case 'closeAvoid': ui.avoidFor=null; ui.avoidQ=''; break;
-    case 'schoolBulk':
+    case 'schoolOff':
+      var prevS={}, nO=0;
+      livePeople().forEach(function(q){ if(!isSenior(q)) return; prevS[q.id]={roles:(q.roles||[]).slice(), gap:q.schoolGap||0};
+        var had=SCHOOL_ROLES.some(function(r){ return (q.roles||[]).indexOf(r)>=0; });
+        q.roles=(q.roles||[]).filter(function(r){ return SCHOOL_ROLES.indexOf(r)<0; }); q.schoolGap=0; if(had) nO++; });
+      ui.schoolPrev=prevS; changed(); toast(nO?'장로 · 봉사의 종 '+nO+'명의 학생 파트 체크를 모두 껐어요 · 잘못 눌렀으면 “체크 되돌리기”':'꺼질 학생 파트 체크가 없어요'); break;
+    case 'schoolUndo':
+      var pvS=ui.schoolPrev||{}; D.people.forEach(function(q){ var o=pvS[q.id]; if(o){ q.roles=o.roles.slice(); q.schoolGap=o.gap; } });
+      ui.schoolPrev=null; changed(); toast('학생 파트 체크를 되돌렸어요'); break;
+    case 'schoolBulk': ui.schoolPrev=null;
       var gv=parseInt((document.getElementById('schoolBulk')||{}).value,10); if(isNaN(gv)) gv=8; var nS=0, onlyC=el.dataset.v==='checked'; ui.schoolBulk=gv;
       livePeople().forEach(function(q){ if(!isSenior(q)) return;
         if(onlyC){ if(q.active===false || !SCHOOL_ROLES.some(function(r){ return (q.roles||[]).indexOf(r)>=0; })) return; q.schoolGap=gv; nS++; return; }   // 이미 ✓인 사람만, 체크는 그대로
