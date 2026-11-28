@@ -263,6 +263,9 @@ table.plist .sw{display:inline-flex;gap:4px;align-items:center;font-size:12px}
 table.plist th.rc,table.plist td.rc{text-align:center;padding:4px 3px;font-size:11px}
 .rt{width:26px;height:26px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--accent);font-weight:700;padding:0;line-height:1}
 .rt[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.rt.some[aria-pressed="true"]{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
+.rtkey{display:inline-block;width:16px;height:16px;line-height:14px;text-align:center;border-radius:4px;font-size:11px;font-weight:700;vertical-align:-3px;margin:0 2px;border:1px solid}
+.rtkey.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}.rtkey.some{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
 table.plist td .na{color:var(--line)}
 .avb{border:1px solid var(--line);border-radius:999px;background:var(--surface);padding:3px 10px;font-size:12px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
 .avb.on{border-color:var(--danger,#c0392b);color:var(--danger,#c0392b);font-weight:600}
@@ -1996,7 +1999,7 @@ function renderPeople(){
     if(e.date<t && (!last[e.pid]||e.date>last[e.pid])) last[e.pid]=e.date;
     if(e.date>=t && (!next[e.pid]||e.date<next[e.pid])) next[e.pid]=e.date; });
   live=sortedLive();
-  h+='<p class="hint">“학생 파트”를 8주로 하면 그 장로·봉사의 종은 낭독·실연·보조·학생 연설을 8주에 한 번까지만 맡아요. 사람이 모자랄 때만 예외로 들어가요.</p>';
+  h+='<p class="hint">“학생 파트”를 8주로 하면 그 장로·봉사의 종은 낭독·실연·보조·학생 연설을 8주에 한 번까지만 맡아요. 사람이 모자랄 때만 예외로 들어가요. <span class="rtkey on">✓</span> 늘 맡음 · <span class="rtkey some">✓</span> 가끔만 맡음</p>';
   h+='<p class="hint">“짝 금지”에서 고른 사람끼리는 실연의 학생·보조자나 회중 성서 연구의 사회·낭독으로 함께 배정되지 않아요.</p>';
   h+='<p class="hint">“최소 간격”을 3주로 하면 그 사람은 적어도 3주가 지나야 다시 배정돼요. 사람이 모자랄 때만 예외로 들어가고, 그 칸은 주황색으로 표시돼요.</p>';
   h+='<p class="hint">칸을 눌러 ✓를 켜고 끄면 그 사람이 맡을 수 있는 파트가 바뀌어요. 구분을 다시 고르면 기본값으로 돌아가요.</p>';
@@ -2016,7 +2019,8 @@ function renderPeople(){
       (function(){ var av=avoidList(p), nm=av.map(function(q){return q.name;});
         return '<td><button class="avb'+(av.length?' on':'')+'" data-act="avoidOpen" data-id="'+p.id+'" title="'+esc(nm.length?nm.join(', '):'짝이 되면 안 되는 사람 고르기')+'" aria-label="'+esc(p.name)+' 짝 금지">'+(av.length?esc(nm.length>2?nm.slice(0,2).join(', ')+' 외 '+(nm.length-2)+'명':nm.join(', ')):'없음')+'</button></td>'; })()+
       Sx.ROLES.map(function(r){ var act=p.active!==false, on=act&&(p.roles||[]).indexOf(r.key)>=0, dis=r.male&&p.gender!=='M';
-        return '<td class="rc">'+(dis?'<span class="na" title="형제만">–</span>':'<button class="rt" data-act="prole" data-i="'+i+'" data-v="'+r.key+'" aria-pressed="'+on+'" aria-label="'+esc(p.name+' '+r.label)+'"'+(act?'':' disabled title="배정을 켜면 다시 체크돼요"')+'>'+(on?'✓':'')+'</button>')+'</td>'; }).join('')+
+        var some=on && isSenior(p) && p.schoolGap>0 && SCHOOL_ROLES.indexOf(r.key)>=0;   // 가끔만 (학생 파트 간격)
+        return '<td class="rc">'+(dis?'<span class="na" title="형제만">–</span>':'<button class="rt'+(some?' some':'')+'" data-act="prole" data-i="'+i+'" data-v="'+r.key+'" aria-pressed="'+on+'" aria-label="'+esc(p.name+' '+r.label+(some?' (가끔 · '+schoolGapLabel(p.schoolGap)+')':''))+'"'+(some?' title="가끔만 · '+esc(schoolGapLabel(p.schoolGap))+'"':'')+(act?'':' disabled title="배정을 켜면 다시 체크돼요"')+'>'+(on?'✓':'')+'</button>')+'</td>'; }).join('')+
       '</tr>';
   });
   return h+'</tbody></table></div>';
