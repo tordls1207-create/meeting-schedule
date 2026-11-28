@@ -63,6 +63,8 @@ nav.tabs button[aria-selected="true"]{color:var(--accent);border-color:var(--acc
 .summary .bad b{color:var(--warn)}
 
 /* 월 헤더 + 주 카드 */
+.sliplist{display:flex;flex-wrap:wrap;gap:14px;justify-content:center}.slipitem{display:flex;flex-direction:column;gap:6px;align-items:center}
+.slipzoom{width:225px;height:318px;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:#fff}.slipzoom .s89{transform:scale(.5);transform-origin:0 0}
 .undobar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px}.undobar .note{flex:1;min-width:0}
 .monthhead{background:var(--accent);color:var(--accent-fg);font-family:var(--font-ui);font-weight:700;text-align:center;padding:6px;border-radius:6px 6px 0 0;font-size:14px}
 .weeks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:14px}
@@ -913,6 +915,7 @@ function render(){
   if(ui.imp) h+=renderImport();
   if(ui.ask) h+=renderAsk();
   if(ui.reflow && ui.tab==='plan') h+=renderReflow();
+  if(ui.slip && ui.tab==='plan' && ui.month && D.months[ui.month]) h+=renderSlips();
   if(ui.avoidFor && ui.tab==='people') h+=renderAvoid();
   if(ui.modal && ui.tab==='plan' && ui.month && D.months[ui.month]) h+=renderModal();
   if(ui.wed!=null && ui.tab==='plan' && D.months[ui.month] && D.months[ui.month].weeks[ui.wed]) h+=renderWeekEditor();
@@ -982,7 +985,7 @@ function renderPlan(){
       '<div class="ebtns"><button class="btn primary" data-act="savePdf"'+(ui.busy?' disabled':'')+'>PDF 저장'+(pair&&(pages.length>1||card)?' ('+pgLabel+')':'')+'</button>'+
       '<button class="btn" data-act="savePng"'+(ui.busy?' disabled':'')+'>이미지 저장</button>'+
       (STANDALONE?'<button class="btn" data-act="print">인쇄</button>':'')+
-      '<button class="btn" data-act="exportText">카톡용 글 복사</button></div>'+
+      '<button class="btn" data-act="exportText">카톡용 글 복사</button><button class="btn" data-act="slipOpen">학생 과제 용지</button></div>'+
       (card?'<p class="note" style="margin:8px 0 0">주별 카드 형식은 한 달이 한 장이에요. 노래 번호·성경 낭독 범위·회중 성서 연구 범위는 교재에서 자동으로 가져와요.</p>':'')+
       (STANDALONE?'':'<p class="note" style="margin:8px 0 0">이 화면에서는 바로 인쇄가 안 돼요. PDF로 저장한 뒤 그 파일을 인쇄하세요.</p>')+'</section>';
   }
@@ -2240,6 +2243,87 @@ function cardPage(k){
   if(n%2) h+=cardWide(ws[n-1]);
   return h+'</div><div class="ft"><span>('+today().replace(/-/g,'.')+')</span><span>'+esc(D.settings.cong?D.settings.cong+' 회중':'')+'</span></div></div>';
 }
+/* 학생 과제 용지 (S-89 모양): 낭독 · 실연 · 학생 연설을 맡은 사람에게 줌 */
+var SLIP_CSS='.s89{box-sizing:border-box;width:450px;height:636px;background:#fff;color:#111;font-family:"Malgun Gothic","맑은 고딕","Apple SD Gothic Neo","Noto Sans KR",sans-serif;padding:36px 30px 24px;display:flex;flex-direction:column}'+
+  '.s89 .h{text-align:center;font-weight:800;font-size:23px;line-height:1.35;margin-bottom:24px}'+
+  '.s89 .f{display:flex;align-items:flex-end;gap:6px;margin:0 0 18px}.s89 .f b{font-size:16px;white-space:nowrap;padding-bottom:3px}'+
+  '.s89 .f span{flex:1;border-bottom:1.5px dashed #555;font-size:19px;padding:0 6px 3px;min-height:28px;white-space:nowrap;overflow:hidden}'+
+  '.s89 .loc{font-weight:700;font-size:16px;margin:20px 0 12px}.s89 .cb{font-size:17px;margin:0 0 11px 26px;display:flex;align-items:center}'+
+  '.s89 .cb i{font-style:normal;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border:1.5px solid #111;margin-right:16px;font-size:14px;font-weight:700;line-height:1}'+
+  '.s89 .nt{margin-top:auto;font-size:12.5px;line-height:1.6;color:#222}.s89 .nt b{font-weight:700}'+
+  '.s89p{display:grid;grid-template-columns:450px 450px;background:#fff;width:900px}.s89p .s89{outline:1px dashed #aaa;outline-offset:-1px}';
+function ensureSlipCss(){ if(!document.getElementById('slipcss')){ var st=document.createElement('style'); st.id='slipcss'; st.textContent=SLIP_CSS; document.head.appendChild(st); } }
+// 과제 일자는 실제 모임 날짜
+function meetingDay(w){ var t=new Date(mondayKey(w.date)+'T00:00:00Z'); t.setUTCDate(t.getUTCDate()+((D.settings.weekday!=null?D.settings.weekday:2)+6)%7); return t.toISOString().slice(0,10); }
+function slipsFor(w){
+  if(!w || w.skip) return [];
+  var out=[], n=0, day=meetingDay(w).replace(/-/g,'.');
+  w.parts.forEach(function(p){
+    if(p.sec>=1 && p.sec<=3) n++;
+    if(['reading','demo','studentTalk'].indexOf(p.kind)<0 || !p.main) return;
+    out.push({name:nameOf(p.main), asst:Sx.slotRole(p,'asst')?nameOf(p.asst):'', date:day, no:n+'. '+splitTitle(p.title).name.replace(/\s*[:：].*$/,'')});
+  });
+  return out;
+}
+function slipHtml(s){
+  var f=function(l,v){ return '<div class="f"><b>'+l+':</b><span>'+esc(v||'')+'</span></div>'; };
+  return '<div class="s89"><div class="h">그리스도인 생활과 봉사<br>집회 과제</div>'+f('이름',s.name)+f('보조자',s.asst)+f('일자',s.date)+f('과제 번호',s.no)+
+    '<div class="loc">과제를 수행할 장소:</div><div class="cb"><i>✓</i>회관</div><div class="cb"><i></i>보조 교실 1</div><div class="cb"><i></i>보조 교실 2</div>'+
+    '<div class="nt"><b>학생이 유의할 점:</b> 과제의 근거 자료와 학습 요점은 「생활과 봉사 집회 교재」에 있어요. 과제 지침은 「그리스도인 생활과 봉사 집회 지침」(S-38)을 참고하세요.</div></div>';
+}
+function slipWeekList(scope){
+  var M=D.months[ui.month]; if(!M) return [];
+  var ws=scope==='month'?M.weeks:[M.weeks[ui.slip.w]], list=[];
+  ws.forEach(function(w){ list=list.concat(slipsFor(w)); });
+  return list;
+}
+async function htmlCanvas(html, width){
+  await loadLib('html2canvas','https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+  ensureSlipCss();
+  var host=document.createElement('div'); host.style.cssText='position:fixed;left:-12000px;top:0;width:'+width+'px;z-index:-1';
+  host.innerHTML=html; document.body.appendChild(host);
+  try{ return await window.html2canvas(host.firstChild,{scale:2,backgroundColor:'#ffffff',logging:false}); }
+  finally{ host.remove(); }
+}
+async function saveSlips(kind, scope, idx){
+  if(ui.busy) return;
+  var list=slipWeekList(scope); if(!list.length){ toast('배정된 학생 과제가 없어요'); return; }
+  ui.busy=true; render(); toast(kind==='pdf'?'과제 용지 PDF 만드는 중…':'이미지 만드는 중…');
+  var cong=D.settings.cong?D.settings.cong+'-':'', blob, name;
+  try{
+    if(kind==='one'){
+      var s=list[idx], cv=await htmlCanvas(slipHtml(s),450);
+      blob=await new Promise(function(r){ cv.toBlob(r,'image/png'); }); name='과제-'+s.date.replace(/\./g,'')+'-'+s.name+'.png';
+    } else if(kind==='png'){
+      var cw=await htmlCanvas('<div class="s89p">'+list.map(slipHtml).join('')+'</div>',900);
+      blob=await new Promise(function(r){ cw.toBlob(r,'image/png'); }); name='과제용지-'+cong+list[0].date.replace(/\./g,'')+'.png';
+    } else {
+      await loadLib('jspdf','https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+      var pdf=new window.jspdf.jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
+      for(var i=0;i<list.length;i+=4){
+        var pc=await htmlCanvas('<div class="s89p">'+list.slice(i,i+4).map(slipHtml).join('')+'</div>',900);
+        var r=Math.min(190/pc.width, 277/pc.height), pw=pc.width*r, ph=pc.height*r;
+        if(i) pdf.addPage(); pdf.addImage(pc.toDataURL('image/jpeg',0.92),'JPEG',(210-pw)/2,10,pw,ph);
+      }
+      blob=pdf.output('blob'); name='과제용지-'+cong+(scope==='month'?ui.month:list[0].date.replace(/\./g,''))+'.pdf';
+    }
+    ui.busy=false; render(); await download(name, blob);
+  }catch(e){ ui.busy=false; render(); toast('만들지 못했어요. 인터넷에 연결돼 있어야 PDF·이미지를 만들 수 있어요'); }
+}
+function renderSlips(){
+  var M=D.months[ui.month]; if(!M) return '';
+  ensureSlipCss();
+  var wi=ui.slip.w, list=slipsFor(M.weeks[wi]), bz=ui.busy?' disabled':'';
+  var h='<div class="ov" data-act="closeSlip"><div class="sheet wide" data-stop="1" role="dialog" aria-modal="true" aria-labelledby="slT">'+
+    '<header><h3 id="slT">학생 과제 용지</h3><p>낭독 · 실연 · 학생 연설을 맡은 사람에게 주는 과제 용지예요. 한 사람씩 이미지로 저장해 카톡으로 보내거나, PDF로 인쇄(한 장에 4개)할 수 있어요.</p></header><div class="wedbody">';
+  h+='<div class="frow"><label for="slipWeek">주</label><select id="slipWeek" class="gsel" data-act="slipWeek">'+M.weeks.map(function(x,i){ var n=slipsFor(x).length;
+    return '<option value="'+i+'"'+(i===wi?' selected':'')+'>'+wd(x.date)+(x.skip?' · 모임 없음':' · '+n+'장')+'</option>'; }).join('')+'</select></div>';
+  if(!list.length) h+='<div class="callout">이 주에는 배정된 학생 과제가 없어요.</div>';
+  else h+='<div class="sliplist">'+list.map(function(s,i){ return '<div class="slipitem"><div class="slipzoom">'+slipHtml(s)+'</div><button class="btn" data-act="slipOne" data-i="'+i+'"'+bz+'>'+esc(s.name)+' 이미지 저장</button></div>'; }).join('')+'</div>';
+  return h+'</div><footer><button class="btn primary" data-act="slipPdf" data-v="week"'+(list.length?bz:' disabled')+'>이 주 PDF</button>'+
+    '<button class="btn" data-act="slipPng"'+(list.length?bz:' disabled')+'>이 주 한 장 이미지</button>'+
+    '<button class="btn" data-act="slipPdf" data-v="month"'+bz+'>'+esc(mlabel(ui.month))+' 전체 PDF</button><span class="spacer"></span><button class="btn" data-act="closeSlip">닫기</button></footer></div></div>';
+}
 function printHtml(keys){
   if(isCard()) return '<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>'+esc(cardTitle())+'</title><style>@page{size:A4;margin:8mm}body{margin:0}'+CARD_CSS+'.pc{zoom:.8;page-break-after:always;break-after:page}.pc:last-child{page-break-after:auto;break-after:auto}</style></head><body>'+keys.map(cardPage).join('')+'</body></html>';
   return '<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>'+esc(D.settings.title||'계획표')+'</title><style>@page{size:A4;margin:10mm}body{margin:0}'+SHEET_CSS+'.ps{padding:0}</style></head><body>'+sheetHtml(keys)+'</body></html>';
@@ -2382,7 +2466,7 @@ function curWeekPart(el){ var M=D.months[ui.month]; var w=M.weeks[+el.dataset.w]
 
 document.addEventListener('click', function(ev){
   var el=ev.target.closest('[data-act]'); if(!el) return;
-  if(el.dataset.act==='closePicker' || el.dataset.act==='closeExport' || el.dataset.act==='closeWed' || el.dataset.act==='closeModal' || el.dataset.act==='closeImp' || el.dataset.act==='closeAsk' || el.dataset.act==='closeAvoid' || el.dataset.act==='reflowNo'){
+  if(el.dataset.act==='closePicker' || el.dataset.act==='closeExport' || el.dataset.act==='closeWed' || el.dataset.act==='closeModal' || el.dataset.act==='closeImp' || el.dataset.act==='closeAsk' || el.dataset.act==='closeAvoid' || el.dataset.act==='reflowNo' || el.dataset.act==='closeSlip'){
     if(ev.target.closest('[data-stop]') && el.classList.contains('ov')) return;
   }
   var a=el.dataset.act, M=ui.month&&D.months[ui.month], x, i;
@@ -2518,6 +2602,11 @@ document.addEventListener('click', function(ev){
       var nb2=nextSel&&document.querySelector(nextSel); if(nb2) nb2.click(); return;
     case 'closeAsk': ui.ask=null; break;
     case 'undo': doUndo(); return;
+    case 'slipOpen': var tS=today(), wsS=M.weeks, iS=0; for(var q=0;q<wsS.length;q++){ if(meetingDay(wsS[q])>=tS && slipsFor(wsS[q]).length){ iS=q; break; } } ui.slip={w:iS}; break;
+    case 'closeSlip': ui.slip=null; break;
+    case 'slipOne': saveSlips('one','week',+el.dataset.i); return;
+    case 'slipPng': saveSlips('png','week'); return;
+    case 'slipPdf': saveSlips('pdf',el.dataset.v); return;
     case 'reflowNo': ui.reflow=null; break;
     case 'reflowYes':
       var rf=ui.reflow; ui.reflow=null; if(!rf) break; pushUndo('뒤의 주 다시 맞춤');
@@ -2681,6 +2770,7 @@ document.addEventListener('change', function(ev){
     case 'wnote': M.weeks[+el.dataset.w].note=el.value; changed(); return;
     case 'pname': D.people[+el.dataset.i].name=el.value.trim()||D.people[+el.dataset.i].name; break;
     case 'pactive': D.people[+el.dataset.i].active=el.checked; break;
+    case 'slipWeek': if(ui.slip){ ui.slip.w=+el.value; render(); } return;
     case 'pgap': D.people[+el.dataset.i].minGap=+el.value||0; break;
     case 'pschool': var ps=D.people[+el.dataset.i]; ps.schoolGap=+el.value||0; if(ps.schoolGap) SCHOOL_ROLES.forEach(function(r){ if((ps.roles=ps.roles||[]).indexOf(r)<0) ps.roles.push(r); }); break;
     case 'avoidToggle':
@@ -2801,6 +2891,7 @@ document.addEventListener('keydown', function(ev){
   }
   if((ev.metaKey||ev.ctrlKey) && !ev.shiftKey && (ev.key==='z'||ev.key==='Z') && ui.tab==='plan' && !/^(INPUT|TEXTAREA|SELECT)$/.test((ev.target&&ev.target.tagName)||'') && ui.undo && ui.undo.length){ ev.preventDefault(); doUndo(); return; }
   if(ev.key==='Escape' && ui.reflow){ ui.reflow=null; render(); return; }
+  if(ev.key==='Escape' && ui.slip){ ui.slip=null; render(); return; }
   if(ev.key==='Escape' && (ui.picker||ui.exportText!=null||ui.wed!=null||ui.modal||ui.imp||ui.avoidFor)){ ui.avoidFor=null; ui.picker=null; ui.exportText=null; ui.wed=null; ui.modal=null; ui.imp=null; render(); }
   if(ev.key==='Enter' && ev.target.id==='newName'){ var b=document.querySelector('[data-act="addPerson"][data-g="M"]'); if(b) b.click(); }
   if(ev.key==='Enter' && ev.target.id==='manualName'){ var s=document.querySelector('[data-act="manualSave"]'); if(s) s.click(); }
