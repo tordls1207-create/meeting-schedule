@@ -2392,13 +2392,7 @@ function pairOf(k){
   return [a,b].filter(function(x){ return D.months[x]; });
 }
 function exportKeys(){ return ui.expPair!==false ? pairOf(ui.month) : [ui.month]; }
-// PDF는 지금 보는 짝부터 마지막 달까지 두 달씩 한 장
-function pdfPages(){
-  if(ui.expPair===false) return [[ui.month]];
-  var pages=[], seen={};
-  monthKeys().forEach(function(k){ var pr=pairOf(k); if(pr[0]<pairOf(ui.month)[0]) return; var id=pr.join(); if(!seen[id]){ seen[id]=1; pages.push(pr); } });
-  return pages;
-}
+function pdfPages(){ return [exportKeys()]; }   // 지금 보는 달만 (두 달 함께를 고르면 그 두 달만)
 /* 내보낸 PDF·이미지 안에 계획표 원본을 넣어 둠 → 나중에 “옛날 임명표”로 다시 넣으면 글자 인식 없이 그대로 읽힘 */
 function embedData(keys){
   var g=[], groups={}, map=pm();
