@@ -1441,7 +1441,7 @@ function parseTSV(text){ return String(text||'').replace(/\r/g,'').split('\n').m
 var DATE_RE=/^(\d{1,2})\s*(?:[\/.]|월)\s*(\d{1,2})\s*일?$/;
 // 날짜 칸 읽기: 7/1, 7월 1일, 7월 1-7일, 2025-07-01, 2025. 7. 1., 25.7.1, 7/1/2025, 엑셀 날짜 숫자 → [월, 일, 연도(있으면)]
 function parseDateCell(v){
-  var t=cstr(v).replace(/\s*[|｜].*$/,'').replace(/\([^)]*\)/g,' ').replace(/[(（][^)）]*$/,'').trim(); if(!t) return null;
+  var t=cstr(v).replace(/\s*[|｜].*$/,'').replace(/(\d\s*일)\s*[가-힣].*$/,'$1').replace(/\([^)]*\)/g,' ').replace(/[(（][^)）]*$/,'').trim(); if(!t) return null;
   var m, ok=function(mo,d){ return mo>=1&&mo<=12&&d>=1&&d<=31; }, yy=function(y){ y=+y; return y<100?2000+y:y; };
   if((m=/^(20\d{2}|\d{2})\s*(?:[.\/\-]|년)\s*(\d{1,2})\s*(?:[.\/\-]|월)\s*(\d{1,2})\s*[.일]?(?:\s*[-~]\s*\d{1,2}\s*일?)?$/.exec(t)) && ok(+m[2],+m[3])) return [+m[2],+m[3],yy(m[1])];
   if((m=/^(\d{1,2})\s*[\/\-]\s*(\d{1,2})\s*[\/\-]\s*(20\d{2}|\d{2})$/.exec(t)) && ok(+m[1],+m[2])) return [+m[1],+m[2],yy(m[3])];
