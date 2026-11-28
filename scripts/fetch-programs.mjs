@@ -4,7 +4,9 @@ import fs from 'node:fs';
 
 const OUT = new URL('../programs.json', import.meta.url);
 const BASE = 'https://wol.jw.org';
-const LOOKAHEAD = 10; // 이번 주부터 몇 주 앞까지 볼지
+const BACK = 8;         // 지난 몇 주도 채워 둘지 (지난 달 계획표·카드 인쇄용)
+const MAX_AHEAD = 60;  // 앞으로 최대 몇 주까지 (교재가 나온 데까지만 가져옴)
+const STOP_AFTER = 3;  // 교재가 없는 주가 연달아 이만큼이면 그만
 const UA = 'Mozilla/5.0 (meeting-schedule weekly check)';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -72,25 +74,27 @@ function parseWorkbook(html) {
 
 const data = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, 'utf8')) : { weeks: {} };
 const now = new Date();
-const { year, week } = isoWeekOf(now);
-let added = 0;
-for (let i = 0; i < LOOKAHEAD; i++) {
-  let y = year, w = week + i;
-  const lastWeek = isoWeekOf(new Date(Date.UTC(y, 11, 28))).week;
-  if (w > lastWeek) { w -= lastWeek; y += 1; }
+// 지난 BACK주부터 시작해서, 앞으로는 교재가 나온 데까지 모두 (없는 주가 STOP_AFTER번 연달아 나오면 멈춤)
+const start = new Date(now); start.setUTCDate(start.getUTCDate() - 7 * BACK);
+let added = 0, missing = 0;
+for (let i = 0; i < BACK + MAX_AHEAD && missing < STOP_AFTER; i++) {
+  const d = new Date(start); d.setUTCDate(d.getUTCDate() + 7 * i);
+  const { year: y, week: w } = isoWeekOf(d);
   const monday = isoWeekMonday(y, w);
-  if (data.weeks[monday] && data.weeks[monday].v === 3) continue; // 이미 있음
+  const future = monday >= isoWeekMonday(isoWeekOf(now).year, isoWeekOf(now).week);
+  if (data.weeks[monday] && data.weeks[monday].v === 3) { missing = 0; continue; } // 이미 있음
   try {
     const page = await get(`${BASE}/ko/wol/meetings/r8/lp-ko/${y}/${w}`);
     const link = /href="(\/ko\/wol\/d\/r8\/lp-ko\/\d+)"[^>]*class="[^"]*pub-mwb/.exec(page);
     await sleep(2000);
-    if (!link) { console.log(monday, '교재 아직 없음'); continue; }
+    if (!link) { console.log(monday, '교재 아직 없음'); if (future) missing++; continue; }
+    missing = 0;
     const prog = parseWorkbook(await get(BASE + link[1]));
     await sleep(2000);
     if (!prog) { console.log(monday, '파트를 읽지 못함'); continue; }
     data.weeks[monday] = prog; added++;
     console.log(monday, JSON.stringify(prog));
-  } catch (e) { console.log(monday, '실패', e.message); }
+  } catch (e) { console.log(monday, '실패', e.message); if (future) missing++; await sleep(2000); }
 }
 // 지난 지 6개월 넘은 주는 정리
 const cut = new Date(now); cut.setUTCMonth(cut.getUTCMonth() - 6);
