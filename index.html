@@ -743,7 +743,11 @@ function useThemes(){ return !!D.settings.themes; }
 function talkTitle(pg){ var min=(pg.s1&&pg.s1[0])||10; return joinTitle(useThemes()&&pg.t1?pg.t1:'연설', min); }
 function livingTitle(it){ if(useThemes() && it[0] && !/회중의\s*필요/.test(String(it[0]))) return joinTitle(String(it[0]), it[1]); return livingTitleFmt(it); }
 function livingTitleFmt(it){ var nm=String(it[0]||''); return joinTitle(/회중의\s*필요/.test(nm)?'회중의 필요':(it[2]||'토의'), it[1]); }
+// 교재가 없는 주(기념식 주간): 모임 없음으로
+function isMemorial(w){ return /기념식/.test((w&&w.note)||''); }
+function skipText(w){ return isMemorial(w)?'기념식 주간':'모임 없음'+(w.note?' · '+w.note:''); }
 function applyProgram(w, pg){
+  if(pg && pg.memorial){ w.skip=true; if(!w.note) w.note='기념식 주간'; w.prog=mondayKey(w.date); return; }
   var old=w.parts.slice(), used=[];
   var take=function(pred){ for(var i=0;i<old.length;i++){ if(used.indexOf(i)<0 && pred(old[i])){ used.push(i); return old[i]; } } return null; };
   var keep=function(kind){ return take(function(p){ return p.kind===kind; }); };
@@ -768,6 +772,7 @@ function applyProgramsToMonth(k, onlyNew){
     if(w.skip || w.edited) return;
     var pg=progFor(w); if(!pg) return;
     if(onlyNew && w.date<t) return;
+    if(pg.memorial){ applyProgram(w,pg); n++; return; }
     if(onlyNew && w.prog===mondayKey(w.date)){
       // 이미 맞춘 주: 제목만 새 방식으로 바꿈 (배정은 그대로)
       var ch=false, tk=w.parts.filter(function(q){return q.kind==='talk'})[0];
@@ -1039,7 +1044,7 @@ function dateBtn(w,wi){ return '<button class="dbtn" data-act="wedOpen" data-w="
 function renderWeek(w,wi){
   var people=pm();
   var h='<section class="week'+(w.skip?' skip':'')+'" aria-label="'+wd(w.date)+'">';
-  if(w.skip){ return h+'<div class="grid"><div class="c date" style="grid-row:auto">'+dateBtn(w,wi)+'</div><div class="skipmsg" style="grid-column:2/-1">모임 없음'+(w.note?' · '+esc(w.note):'')+'</div></div></section>'; }
+  if(w.skip){ return h+'<div class="grid"><div class="c date" style="grid-row:auto">'+dateBtn(w,wi)+'</div><div class="skipmsg" style="grid-column:2/-1">'+esc(skipText(w))+'</div></div></section>'; }
   var iss=Sx.issues(D,w,Sx.collectEvents(D));
   h+='<div class="grid">';
   var n=0, lastSec=null, chairDone=false;
@@ -1286,7 +1291,7 @@ function renderFullGrid(keys){
   keys.forEach(function(k){
     body+='<tr class="mrow"><td class="nmcol">'+esc(mlabel(k))+'</td><td colspan="'+span+'"></td></tr>';
     D.months[k].weeks.forEach(function(w){
-      if(w.skip){ body+='<tr><td class="nmcol"><b>'+wd(w.date)+'</b></td><td colspan="'+span+'" class="note" style="text-align:left">모임 없음'+(w.note?' · '+esc(w.note):'')+'</td></tr>'; return; }
+      if(w.skip){ body+='<tr><td class="nmcol"><b>'+wd(w.date)+'</b></td><td colspan="'+span+'" class="note" style="text-align:left">'+esc(skipText(w))+'</td></tr>'; return; }
       var cell={}; w.parts.forEach(function(p){ Sx.SLOTS.forEach(function(s){ statKeysOf(p,s).forEach(function(x){ (cell[x.k]=cell[x.k]||[]).push({id:p[s], imp:x.imp}); }); }); });
       var td=function(c){ return '<td>'+(cell[c.key]||[]).map(function(x){ return nb(x); }).join('')+'</td>'; };
       var s2=w.parts.filter(function(p){ return p.sec===2; }), mid='';
@@ -1311,7 +1316,7 @@ function renderStudentGrid(keys){
   keys.forEach(function(k){
     body+='<tr class="mrow"><td class="nmcol">'+esc(mlabel(k))+'</td><td colspan="'+maxN+'"></td></tr>';
     D.months[k].weeks.forEach(function(w){
-      if(w.skip){ body+='<tr><td class="nmcol"><b>'+wd(w.date)+'</b></td><td colspan="'+maxN+'" class="note" style="text-align:left">모임 없음'+(w.note?' · '+esc(w.note):'')+'</td></tr>'; return; }
+      if(w.skip){ body+='<tr><td class="nmcol"><b>'+wd(w.date)+'</b></td><td colspan="'+maxN+'" class="note" style="text-align:left">'+esc(skipText(w))+'</td></tr>'; return; }
       var s2=w.parts.filter(function(p){ return p.sec===2; }), cells='';
       for(var i=0;i<maxN;i++){ var p=s2[i];
         var hasA=p&&Sx.slotRole(p,'asst')&&p.asst;
@@ -1344,7 +1349,7 @@ function renderStatGrid(keys){
   keys.forEach(function(k){
     body+='<tr class="mrow"><td class="nmcol">'+esc(mlabel(k))+'</td><td colspan="'+ROLES.length+'"></td></tr>';
     D.months[k].weeks.forEach(function(w){
-      if(w.skip){ body+='<tr><td class="nmcol"><b>'+wd(w.date)+'</b></td><td colspan="'+ROLES.length+'" class="note" style="text-align:left">모임 없음'+(w.note?' · '+esc(w.note):'')+'</td></tr>'; return; }
+      if(w.skip){ body+='<tr><td class="nmcol"><b>'+wd(w.date)+'</b></td><td colspan="'+ROLES.length+'" class="note" style="text-align:left">'+esc(skipText(w))+'</td></tr>'; return; }
       var cell={};
       w.parts.forEach(function(p){ Sx.SLOTS.forEach(function(s){ statKeysOf(p,s).forEach(function(x){ (cell[x.k]=cell[x.k]||[]).push({id:p[s], imp:x.imp}); }); }); });
       body+='<tr><td class="nmcol"><b>'+wd(w.date)+'</b></td>'+ROLES.map(function(r){
@@ -2126,7 +2131,7 @@ function nameOf(id){ if(!id) return ''; if(String(id).indexOf('txt:')===0) retur
 function monthRows(k){
   var rows=[]; var M=D.months[k];
   M.weeks.forEach(function(w){
-    if(w.skip){ rows.push({date:w.date,no:'',title:'모임 없음'+(w.note?' ('+w.note+')':''),main:'',asst:''}); return; }
+    if(w.skip){ rows.push({date:w.date,no:'',title:skipText(w),main:'',asst:'',skip:true}); return; }
     var n=0;
     w.parts.forEach(function(p){
       var main=p.kind==='manual'?p.text:nameOf(p.main), asst=Sx.slotRole(p,'asst')?nameOf(p.asst):'';
@@ -2142,6 +2147,7 @@ function textFor(k){
   var rowsAll=monthRows(k);
   rowsAll.forEach(function(r){
     if(r.date!==cur){ cur=r.date; out.push(''); out.push('■ '+wd(r.date)); }
+    if(r.skip){ out.push(r.title); return; }
     if(r.title==='시작 기도'){ if(r.sep) out.push('시작 기도: '+(r.main||'-')); return; }
     var sepNext=r.title==='사회' && rowsAll.some(function(z){ return z.date===r.date && z.title==='시작 기도' && z.sep; });
     var t=(r.no?r.no+'. ':'')+(r.title==='사회'?(sepNext?'사회':'사회·시작 기도'):r.title)+': '+(r.main||'-')+(r.asst?' / '+r.asst:'');
@@ -2167,7 +2173,7 @@ function sheetHtml(keys){
     var h='<div class="m"><div class="mh">'+esc(mlabel(k))+'</div>'; var M=D.months[k];
     M.weeks.forEach(function(w){
       h+='<table>';
-      if(w.skip){ h+='<tr><td class="d">'+wd(w.date)+'</td><td colspan="3" class="sk">모임 없음'+(w.note?' · '+esc(w.note):'')+'</td></tr></table>'; return; }
+      if(w.skip){ h+='<tr><td class="d">'+wd(w.date)+'</td><td colspan="3" class="sk">'+esc(skipText(w))+'</td></tr></table>'; return; }
       var rows=monthRows(k).filter(function(r){return r.date===w.date});
       var prev=null;
       rows.forEach(function(r,i){
@@ -2248,12 +2254,12 @@ function cardBottom(w,o){
 }
 function cardWeek(w,cls){
   var o=cardBits(w);
-  if(w.skip) return '<div class="wk '+cls+'"><div class="dt">'+weekRange(w.date)+'</div><div class="sk">모임 없음'+(w.note?' · '+esc(w.note):'')+'</div></div>';
+  if(w.skip) return '<div class="wk '+cls+'"><div class="dt">'+weekRange(w.date)+'</div><div class="sk">'+esc(skipText(w))+'</div></div>';
   return '<div class="wk '+cls+'">'+cardHead(w,o,false)+cardTop(w,o)+cardBottom(w,o)+'</div>';
 }
 function cardWide(w){
   var o=cardBits(w);
-  if(w.skip) return '<div class="wide"><div class="wk l"><div class="dt">'+weekRange(w.date)+'</div></div><div class="wk"><div class="sk">모임 없음'+(w.note?' · '+esc(w.note):'')+'</div></div></div>';
+  if(w.skip) return '<div class="wide"><div class="wk l"><div class="dt">'+weekRange(w.date)+'</div></div><div class="wk"><div class="sk">'+esc(skipText(w))+'</div></div></div>';
   return '<div class="wide"><div class="wk l">'+cardHead(w,o,true)+cardTop(w,o)+'</div><div class="wk">'+cardBottom(w,o)+'</div></div>';
 }
 function cardPage(k){
@@ -2359,7 +2365,7 @@ function renderSlips(){
   var wdN=D.settings.weekday!=null?D.settings.weekday:2;
   h+='<div class="frow"><label for="slipWd">우리 회중 집회 요일</label><select id="slipWd" class="gsel" data-act="setWd">'+WD_NAMES.map(function(d,i){ return '<option value="'+i+'"'+(i===wdN?' selected':'')+'>'+d+'요일</option>'; }).join('')+'</select><span class="note">과제 용지의 일자가 이 요일 날짜로 들어가요</span></div>';
   h+='<div class="frow"><label for="slipWeek">주</label><select id="slipWeek" class="gsel" data-act="slipWeek">'+M.weeks.map(function(x,i){ var n=slipsFor(x).length;
-    return '<option value="'+i+'"'+(i===wi?' selected':'')+'>'+wd(x.date)+(x.skip?' · 모임 없음':' · '+n+'장')+'</option>'; }).join('')+'</select></div>';
+    return '<option value="'+i+'"'+(i===wi?' selected':'')+'>'+wd(x.date)+(x.skip?' · '+skipText(x):' · '+n+'장')+'</option>'; }).join('')+'</select></div>';
   if(!list.length) h+='<div class="callout">이 주에는 배정된 학생 과제가 없어요.</div>';
   else h+='<div class="sliplist">'+list.map(function(s,i){ return '<div class="slipitem"><div class="slipzoom">'+slipHtml(s)+'</div><button class="btn" data-act="slipOne" data-i="'+i+'"'+bz+'>'+esc(s.name)+' 이미지 저장</button></div>'; }).join('')+'</div>';
   return h+'</div><footer><button class="btn primary" data-act="slipPdf" data-v="week"'+(list.length?bz:' disabled')+'>이 주 PDF</button>'+

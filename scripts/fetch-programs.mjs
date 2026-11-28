@@ -77,6 +77,7 @@ const now = new Date();
 // 지난 BACK주부터 시작해서, 앞으로는 교재가 나온 데까지 모두 (없는 주가 STOP_AFTER번 연달아 나오면 멈춤)
 const start = new Date(now); start.setUTCDate(start.getUTCDate() - 7 * BACK);
 let added = 0, missing = 0;
+const noBook = []; // 교재가 없는 주
 for (let i = 0; i < BACK + MAX_AHEAD && missing < STOP_AFTER; i++) {
   const d = new Date(start); d.setUTCDate(d.getUTCDate() + 7 * i);
   const { year: y, week: w } = isoWeekOf(d);
@@ -87,7 +88,7 @@ for (let i = 0; i < BACK + MAX_AHEAD && missing < STOP_AFTER; i++) {
     const page = await get(`${BASE}/ko/wol/meetings/r8/lp-ko/${y}/${w}`);
     const link = /href="(\/ko\/wol\/d\/r8\/lp-ko\/\d+)"[^>]*class="[^"]*pub-mwb/.exec(page);
     await sleep(2000);
-    if (!link) { console.log(monday, '교재 아직 없음'); if (future) missing++; continue; }
+    if (!link) { console.log(monday, '교재 없음'); noBook.push(monday); if (future) missing++; continue; }
     missing = 0;
     const prog = parseWorkbook(await get(BASE + link[1]));
     await sleep(2000);
@@ -96,6 +97,9 @@ for (let i = 0; i < BACK + MAX_AHEAD && missing < STOP_AFTER; i++) {
     console.log(monday, JSON.stringify(prog));
   } catch (e) { console.log(monday, '실패', e.message); if (future) missing++; await sleep(2000); }
 }
+// 교재가 없는데 그 뒤의 주는 교재가 있으면 = 기념식 주간 (생활과 봉사 집회가 없음)
+const lastBook = Object.keys(data.weeks).filter(k => !data.weeks[k].memorial).sort().pop();
+for (const m of noBook) if (lastBook && m < lastBook && !data.weeks[m]) { data.weeks[m] = { memorial: true, v: 3 }; added++; console.log(m, '기념식 주간'); }
 // 지난 지 6개월 넘은 주는 정리
 const cut = new Date(now); cut.setUTCMonth(cut.getUTCMonth() - 6);
 for (const k of Object.keys(data.weeks)) if (k < cut.toISOString().slice(0, 10)) delete data.weeks[k];
