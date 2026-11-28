@@ -65,6 +65,8 @@ nav.tabs button[aria-selected="true"]{color:var(--accent);border-color:var(--acc
 /* 월 헤더 + 주 카드 */
 .sliplist{display:flex;flex-wrap:wrap;gap:14px;justify-content:center}.slipitem{display:flex;flex-direction:column;gap:6px;align-items:center}
 .slipzoom{width:225px;height:318px;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:#fff}.slipzoom .s89{transform:scale(.5);transform-origin:0 0}
+.viewseg{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px}
+.pvwrap{overflow:hidden;border:1px solid var(--line);border-radius:var(--r);background:#fff;margin-top:6px}.pvin{transform-origin:0 0}
 .undobar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px}.undobar .note{flex:1;min-width:0}
 .monthhead{background:var(--accent);color:var(--accent-fg);font-family:var(--font-ui);font-weight:700;text-align:center;padding:6px;border-radius:6px 6px 0 0;font-size:14px}
 .weeks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:14px}
@@ -927,6 +929,7 @@ function render(){
   render.vkey=vkey;
   app.querySelectorAll('.tablewrap').forEach(function(e,i){ if(tw[i]){ e.scrollTop=tw[i][0]; e.scrollLeft=tw[i][1]; } });
   setStatus();
+  fitPreview();
   window.scrollTo(sx,sy);
   if(ui.wedFocus){ fid=ui.wedFocus; ui.wedFocus=null; }
   if(fid){ var f=document.getElementById(fid); if(f){ f.focus(); try{ var L=f.value.length; f.setSelectionRange(L,L);}catch(e){} } }
@@ -973,9 +976,19 @@ function renderPlan(){
   if(FS.ok && FS.state==='off' && ui.fsHint) h+=fsCallout();
   if(FS.ok && FS.state==='need') h+='<div class="callout warn"><span>파일 자동 저장이 멈춰 있어요 ('+esc(FS.name)+'). 브라우저를 다시 열면 한 번 허락이 필요해요.</span><button class="btn primary" data-act="fsResume">다시 켜기</button></div>';
   if(ui.undo && ui.undo.length) h+='<div class="undobar"><button class="btn" data-act="undo" title="Ctrl+Z / ⌘Z">↶ 되돌리기</button><span class="note">'+esc(ui.undo[ui.undo.length-1].label)+' 전으로'+(ui.undo.length>1?' · '+ui.undo.length+'번까지 되돌릴 수 있어요':'')+'</span></div>';
-  h+='<div class="monthhead">'+mlabel(ui.month)+'</div><div class="weeks" style="margin-top:10px">';
-  M.weeks.forEach(function(w,wi){ h+=renderWeek(w,wi); });
-  h+='</div>';
+  // 보기: 편집 화면 / 저장·인쇄했을 때 모양 (기존 표 · 주별 카드)
+  var pv=ui.planView||'edit';
+  h+='<div class="viewseg"><span class="note">보기</span><span class="seg gseg" aria-label="계획표 보기">'+[['edit','편집'],['table','기존 표 형식'],['card','주별 카드 형식']].map(function(x){
+    return '<button data-act="planView" data-v="'+x[0]+'" aria-pressed="'+(pv===x[0])+'">'+x[1]+'</button>'; }).join('')+'</span></div>';
+  if(pv==='edit'){
+    h+='<div class="monthhead">'+mlabel(ui.month)+'</div><div class="weeks" style="margin-top:10px">';
+    M.weeks.forEach(function(w,wi){ h+=renderWeek(w,wi); });
+    h+='</div>';
+  } else {
+    ensureSheetCss();
+    h+='<p class="note" style="margin:0">저장 · 인쇄했을 때 모양이에요. 이름을 바꾸려면 “편집”을 누르세요.</p>'+
+      '<div class="pvwrap"><div class="pvin" style="width:'+(pv==='card'?900:540)+'px">'+(pv==='card'?cardPage(ui.month):sheetHtml([ui.month]))+'</div></div>';
+  }
   if(st.filled){
     var prs=pairOf(ui.month), nextK=prs.length>1, pair=ui.expPair!==false && nextK, pages=pdfPages();
     var card=isCard(), pgLabel=card?[].concat.apply([],pages).map(function(k){return +k.slice(5,7)+'월'}).join(' / '):pages.map(function(pg){return pg.map(function(k){return +k.slice(5,7)}).join('·')+'월'}).join(' / ');
@@ -2393,9 +2406,17 @@ function pngText(buf){
   return null;
 }
 function exportName(keys,ext){ return '임명표-'+(D.settings.cong?D.settings.cong+'-':'')+keys.join('_')+'.'+ext; }
+function ensureSheetCss(){ if(!document.getElementById('sheetcss')){ var st=document.createElement('style'); st.id='sheetcss'; st.textContent=SHEET_CSS+CARD_CSS; document.head.appendChild(st); } }
+// 미리 보기를 화면 폭에 맞게 줄임
+function fitPreview(){
+  var wrap=document.querySelector('.pvwrap'), inn=wrap&&wrap.querySelector('.pvin'); if(!inn) return;
+  var w=parseFloat(inn.style.width)||inn.offsetWidth, sc=Math.min(1, (wrap.clientWidth||w)/w);
+  inn.style.transform=sc<1?'scale('+sc+')':''; wrap.style.height=Math.ceil(inn.offsetHeight*sc)+'px';
+}
+window.addEventListener('resize', function(){ fitPreview(); });
 async function sheetCanvas(keys){
   await loadLib('html2canvas','https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
-  if(!document.getElementById('sheetcss')){ var st=document.createElement('style'); st.id='sheetcss'; st.textContent=SHEET_CSS+CARD_CSS; document.head.appendChild(st); }
+  ensureSheetCss();
   var host=document.createElement('div'), card=isCard();
   host.style.cssText='position:fixed;left:-12000px;top:0;width:'+(card?900:(keys.length>1?1000:540))+'px;z-index:-1';
   host.innerHTML=card?'<div style="background:#fff">'+keys.map(cardPage).join('<div style="height:24px"></div>')+'</div>':sheetHtml(keys); document.body.appendChild(host);
@@ -2721,7 +2742,8 @@ document.addEventListener('click', function(ev){
     case 'savePdf': makeFile('pdf'); return;
     case 'savePng': makeFile('png'); return;
     case 'expPair': ui.expPair=el.dataset.v==='1'; break;
-    case 'sheetStyle': D.settings.sheetStyle=el.dataset.v==='card'?'card':'table'; changed(); toast(el.dataset.v==='card'?'주별 카드 형식으로 저장·인쇄해요':'기존 표 형식으로 저장·인쇄해요'); break;
+    case 'planView': ui.planView=el.dataset.v; if(el.dataset.v!=='edit'){ D.settings.sheetStyle=el.dataset.v; changed(); } break;
+    case 'sheetStyle': D.settings.sheetStyle=el.dataset.v==='card'?'card':'table'; if(ui.planView && ui.planView!=='edit') ui.planView=D.settings.sheetStyle; changed(); toast(el.dataset.v==='card'?'주별 카드 형식으로 저장·인쇄해요':'기존 표 형식으로 저장·인쇄해요'); break;
     case 'print':
       var pairP=exportKeys();
       var pw=window.open('','_blank'); if(!pw){ toast('팝업이 막혀 있어요. “인쇄용 파일 저장”을 쓰세요'); return; }
