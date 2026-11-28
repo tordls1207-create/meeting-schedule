@@ -1979,10 +1979,10 @@ function renderPeople(){
   h+='<nav class="subtabs" role="tablist" aria-label="명단 보기">'+[['list','명단'],['detail','자세히']].map(function(t){
     return '<button role="tab" data-act="pview" data-v="'+t[0]+'" aria-selected="'+((ui.pview||'list')===t[0])+'">'+t[1]+'</button>'; }).join('')+'</nav>';
   if((ui.pview||'list')==='list'){
-    if(FS.ok && FS.state==='off' && !D.settings.fsLater) h+=fsCallout();
-    if(!FS.ok && STANDALONE && !ui.bkLater){ var lb2=D.settings.lastBackup; if(!lb2 || Sx.daysBetween(lb2.slice(0,10), today())>14)
-      h+='<div class="callout warn fsbox"><span><b>이 기기에서는 파일 자동 저장이 안 돼요</b> (컴퓨터의 크롬·엣지에서만 돼요). 명단과 계획표는 이 브라우저에만 남으니, 고친 뒤 <b>백업 파일</b>을 꼭 저장해 두세요. 마지막 백업: '+(lb2?esc(lb2.slice(0,10)):'없음')+'</span>'+
-        '<span class="bar" style="margin:0"><button class="btn primary" data-act="backup">지금 백업</button><button class="btn" data-act="bkLater">나중에</button></span></div>'; }
+    // 백업 알림: 마지막 백업이 없거나 2주가 지났으면 (자동 저장 파일이 켜져 있으면 생략)
+    if(!(FS.ok && FS.state==='on') && (STANDALONE || save.dl) && !ui.bkLater){ var lb2=D.settings.lastBackup; if(!lb2 || Sx.daysBetween(lb2.slice(0,10), today())>14)
+      h+='<div class="callout warn fsbox"><span><b>명단을 안전하게 보관하세요.</b> 명단과 계획표는 이 브라우저에만 남아요. 고친 뒤 <b>백업하기</b>를 눌러 파일로 저장해 두세요. 구글 드라이브·카카오톡 나에게 보내기 등에 올려 두면 다른 기기에서도 “백업 불러오기”로 이어서 쓸 수 있어요. 마지막 백업: '+(lb2?esc(lb2.slice(0,10)):'없음')+'</span>'+
+        '<span class="bar" style="margin:0"><button class="btn primary" data-act="backup">백업하기</button><button class="btn" data-act="bkLater">나중에</button></span></div>'; }
     h+='<div class="bar" style="margin-bottom:8px"><button class="btn" data-act="impStartOpen">옛날 임명표에서 이름 가져오기</button><span class="note">엑셀·구글 시트·PDF·사진에서 이름만 뽑아 아래에 채워요</span></div>';
     ensureDraft('people',1);
     h+=renderAddForm('people','명단 <span class="note" style="font-weight:500">'+live.length+'명 · '+Sx.GROUPS.map(function(g){return g.label+' '+(cntG[g.key]||0)}).join(' · ')+'</span>', pre, live.length);
