@@ -1288,8 +1288,9 @@ var ROLE_SHORT={chair:'사회',talk:'연설',gems:'보물',reading:'낭독',stud
 function statKeys(){
   var keys=monthKeys(), st=ui.stat; if(!keys.length) return [];
   if(st.preset==='custom' && st.from && st.to) return keys.filter(function(k){return k>=st.from&&k<=st.to});
-  // 기준은 오늘이 속한 달 (그 달 계획이 없으면 가장 가까운 달)
-  var thisK=today().slice(0,7), end=-1; keys.forEach(function(k,i){ if(k<=thisK) end=i; }); if(end<0) end=0;
+  // 기준은 오늘이 속한 달, 계획표에서 그보다 뒤의 달을 보고 있었으면 그 달까지 (방금 넣은 배정이 바로 잡히게)
+  var thisK=today().slice(0,7), end=-1;
+  if(ui.month && D.months[ui.month] && ui.month>thisK) thisK=ui.month; keys.forEach(function(k,i){ if(k<=thisK) end=i; }); if(end<0) end=0;
   if(st.preset==='all') return keys.slice();
   var n=st.preset==='1'?1:st.preset==='6'?6:3;
   return keys.slice(Math.max(0,end-n+1), end+1);
@@ -2504,7 +2505,7 @@ document.addEventListener('click', function(ev){
     case 'chooseText':
       var tv=(document.getElementById('pq')||{}).value; tv=(tv||'').trim(); if(!tv) return;
       x=M.weeks[ui.picker.w].parts[ui.picker.p];
-      var exact=livePeople().filter(function(q){return q.name===tv})[0];
+      var exact=livePeople().filter(function(q){return q.name.replace(/\s+/g,'')===tv.replace(/\s+/g,'')})[0];
       x[ui.picker.s]=exact?exact.id:'txt:'+tv; x.lock=x.lock||{}; x.lock[ui.picker.s]=true; ui.picker=null; changed(); toast(tv+' 넣었어요'); break;
     case 'choose':
       x=M.weeks[ui.picker.w].parts[ui.picker.p];
