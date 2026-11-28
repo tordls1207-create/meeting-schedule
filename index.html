@@ -467,6 +467,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
   }
 
   var SLOTS = ['main', 'asst', 'openPrayer'];
+  function isNeedsPart(p) { return p && p.kind === 'living' && /회중의\s*필요/.test(p.title || ''); }
   // 모든 달의 배정 기록 → 이벤트 목록
   function collectEvents(data, skipFn) {
     var ev = [];
@@ -601,6 +602,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
         FILL.forEach(function (slot) {
           var role = slotRole(p, slot);
           if (!role || p[slot] || (p.lock && p.lock[slot])) return;
+          if (isNeedsPart(p)) return; // 회중의 필요는 항상 공석
           var list = rank(data, events, w, p, slot, { rng: rng });
           var pick = list.length ? list[0] : null;
           if (pick) {
@@ -625,6 +627,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
         if (!role) return;
         var key = p.id + ':' + slot;
         var pid = p[slot];
+        if (!pid && isNeedsPart(p)) return;
         if (!pid) { if ((slot !== 'openPrayer' || (data.settings && data.settings.openPrayer === 'separate')) && !(p.lock && p.lock[slot])) out[key] = '빈칸'; return; }
         var person = pm[pid];
         if (!person || person.deleted) { out[key] = '명단 없음'; return; }
@@ -642,7 +645,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
     ROLES: ROLES, ROLE: ROLE, KINDS: KINDS, GROUPS: GROUPS, GROUP: GROUP, groupOf: groupOf, parseRoster: parseRoster, DEFAULT_PARTS: DEFAULT_PARTS,
     uid: uid, makePart: makePart, defaultParts: defaultParts, makeMonth: makeMonth, meetingDates: meetingDates,
     slotRole: slotRole, collectEvents: collectEvents, rank: rank, stats: stats, autoAssign: autoAssign,
-    issues: issues, SLOTS: SLOTS, daysBetween: daysBetween, personMap: personMap, mulberry32: mulberry32
+    issues: issues, SLOTS: SLOTS, isNeedsPart: isNeedsPart, daysBetween: daysBetween, personMap: personMap, mulberry32: mulberry32
   };
 });
 
@@ -742,6 +745,8 @@ async function load(){
   else D=remote||blank();
   D.settings=D.settings||{weekday:2}; D.people=D.people||[]; D.months=D.months||{};
   var regrouped=regroupMonths(); if(regrouped) dirty=true;
+  var tdy0=today(); Object.keys(D.months).forEach(function(k){ D.months[k].weeks.forEach(function(w){ if(w.date<tdy0 || w.imported) return;
+    w.parts.forEach(function(p){ if(Sx.isNeedsPart(p) && p.main && !(p.lock&&p.lock.main)){ p.main=null; dirty=true; } }); }); });
   var keys=monthKeys();
   ui.month = keys[keys.length-1] || null;
   render();
@@ -946,7 +951,9 @@ function hasAssigned(M){ return M.weeks.some(function(w){ return w.parts.some(fu
 function nameBtn(w,wi,p,pi,slot,iss){
   var people=pm(), id=p[slot], key=p.id+':'+slot, lock=p.lock&&p.lock[slot];
   var cls='nm'+(slot==='asst'?' asst':'')+(id?'':(lock?' blankfix':' empty'))+(iss[key]&&iss[key]!=='빈칸'?' issue':'');
-  var label = id ? nameOf(id) : (lock?'—':'＋ 배정');
+  var needs=slot==='main' && Sx.isNeedsPart(p);
+  var label = id ? nameOf(id) : (needs?'공석':(lock?'—':'＋ 배정'));
+  if(needs && !id) cls=cls.replace(' empty',' blankfix');
   return '<button class="'+cls+'" data-act="pick" data-w="'+wi+'" data-p="'+pi+'" data-s="'+slot+'" title="'+esc(iss[key]||'')+'">'+esc(label)+(lock?'<span class="lk" aria-label="고정">📌</span>':'')+'</button>'+
     (iss[key]&&iss[key]!=='빈칸'?'<span class="iss">'+esc(iss[key])+'</span>':'');
 }
