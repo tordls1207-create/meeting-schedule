@@ -2312,15 +2312,23 @@ async function saveSlips(kind, scope, idx){
       var s=list[idx], cv=await htmlCanvas(slipHtml(s),450);
       blob=await new Promise(function(r){ cv.toBlob(r,'image/png'); }); name='과제-'+s.date.replace(/\./g,'')+'-'+s.name+'.png';
     } else if(kind==='png'){
-      var cw=await htmlCanvas('<div class="s89p">'+list.map(slipHtml).join('')+'</div>',900);
-      blob=await new Promise(function(r){ cw.toBlob(r,'image/png'); }); name='과제용지-'+cong+list[0].date.replace(/\./g,'')+'.png';
+      // 한 사람에 한 장씩 따로 저장
+      ui.busy=false; render();
+      for(var j=0;j<list.length;j++){
+        toast('이미지 저장 중… '+(j+1)+' / '+list.length);
+        var cj=await htmlCanvas(slipHtml(list[j]),450), bj=await new Promise(function(r){ cj.toBlob(r,'image/png'); });
+        await download('과제-'+list[j].date.replace(/\./g,'')+'-'+list[j].name+'.png', bj);
+        await new Promise(function(r){ setTimeout(r,600); });
+      }
+      return;
     } else {
       await loadLib('jspdf','https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
-      var pdf=new window.jspdf.jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
-      for(var i=0;i<list.length;i+=4){
-        var pc=await htmlCanvas('<div class="s89p">'+list.slice(i,i+4).map(slipHtml).join('')+'</div>',900);
-        var r=Math.min(190/pc.width, 277/pc.height), pw=pc.width*r, ph=pc.height*r;
-        if(i) pdf.addPage(); pdf.addImage(pc.toDataURL('image/jpeg',0.92),'JPEG',(210-pw)/2,10,pw,ph);
+      // 한 장(A6)에 과제 용지 하나씩
+      var pdf=new window.jspdf.jsPDF({orientation:'portrait',unit:'mm',format:'a6'});
+      for(var i=0;i<list.length;i++){
+        var pc=await htmlCanvas(slipHtml(list[i]),450);
+        var r=Math.min(105/pc.width, 148/pc.height), pw=pc.width*r, ph=pc.height*r;
+        if(i) pdf.addPage(); pdf.addImage(pc.toDataURL('image/jpeg',0.92),'JPEG',(105-pw)/2,(148-ph)/2,pw,ph);
       }
       blob=pdf.output('blob'); name='과제용지-'+cong+(scope==='month'?ui.month:list[0].date.replace(/\./g,''))+'.pdf';
     }
@@ -2332,13 +2340,13 @@ function renderSlips(){
   ensureSlipCss();
   var wi=ui.slip.w, list=slipsFor(M.weeks[wi]), bz=ui.busy?' disabled':'';
   var h='<div class="ov" data-act="closeSlip"><div class="sheet wide" data-stop="1" role="dialog" aria-modal="true" aria-labelledby="slT">'+
-    '<header><h3 id="slT">학생 과제 용지</h3><p>낭독 · 실연 · 학생 연설을 맡은 사람에게 주는 과제 용지예요. 한 사람씩 이미지로 저장해 카톡으로 보내거나, PDF로 인쇄(한 장에 4개)할 수 있어요.</p></header><div class="wedbody">';
+    '<header><h3 id="slT">학생 과제 용지</h3><p>낭독 · 실연 · 학생 연설을 맡은 사람에게 주는 과제 용지예요. 한 사람에 한 장씩 따로 저장돼요. 이미지는 카톡으로 보내고, PDF는 한 쪽에 한 장씩 인쇄돼요.</p></header><div class="wedbody">';
   h+='<div class="frow"><label for="slipWeek">주</label><select id="slipWeek" class="gsel" data-act="slipWeek">'+M.weeks.map(function(x,i){ var n=slipsFor(x).length;
     return '<option value="'+i+'"'+(i===wi?' selected':'')+'>'+wd(x.date)+(x.skip?' · 모임 없음':' · '+n+'장')+'</option>'; }).join('')+'</select></div>';
   if(!list.length) h+='<div class="callout">이 주에는 배정된 학생 과제가 없어요.</div>';
   else h+='<div class="sliplist">'+list.map(function(s,i){ return '<div class="slipitem"><div class="slipzoom">'+slipHtml(s)+'</div><button class="btn" data-act="slipOne" data-i="'+i+'"'+bz+'>'+esc(s.name)+' 이미지 저장</button></div>'; }).join('')+'</div>';
   return h+'</div><footer><button class="btn primary" data-act="slipPdf" data-v="week"'+(list.length?bz:' disabled')+'>이 주 PDF</button>'+
-    '<button class="btn" data-act="slipPng"'+(list.length?bz:' disabled')+'>이 주 한 장 이미지</button>'+
+    '<button class="btn" data-act="slipPng"'+(list.length?bz:' disabled')+'>이 주 이미지 '+list.length+'장 따로 저장</button>'+
     '<button class="btn" data-act="slipPdf" data-v="month"'+bz+'>'+esc(mlabel(ui.month))+' 전체 PDF</button><span class="spacer"></span><button class="btn" data-act="closeSlip">닫기</button></footer></div></div>';
 }
 function printHtml(keys){
