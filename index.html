@@ -952,8 +952,7 @@ function nameBtn(w,wi,p,pi,slot,iss){
   var people=pm(), id=p[slot], key=p.id+':'+slot, lock=p.lock&&p.lock[slot];
   var cls='nm'+(slot==='asst'?' asst':'')+(id?'':(lock?' blankfix':' empty'))+(iss[key]&&iss[key]!=='빈칸'?' issue':'');
   var needs=slot==='main' && Sx.isNeedsPart(p);
-  var label = id ? nameOf(id) : (needs?'공석':(lock?'—':'＋ 배정'));
-  if(needs && !id) cls=cls.replace(' empty',' blankfix');
+  var label = id ? nameOf(id) : (needs?'＋ 배정':(lock?'—':'＋ 배정'));
   return '<button class="'+cls+'" data-act="pick" data-w="'+wi+'" data-p="'+pi+'" data-s="'+slot+'" title="'+esc(iss[key]||'')+'">'+esc(label)+(lock?'<span class="lk" aria-label="고정">📌</span>':'')+'</button>'+
     (iss[key]&&iss[key]!=='빈칸'?'<span class="iss">'+esc(iss[key])+'</span>':'');
 }
