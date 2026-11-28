@@ -31,35 +31,42 @@ async function get(url) {
   return r.text();
 }
 
-// 교재 한 주 문서에서 구역별 파트 이름과 시간만 뽑기
+// 교재 한 주 문서에서 구역별 파트 이름과 시간, 노래 번호, 성경 읽기 범위만 뽑기
 function parseWorkbook(html) {
   const art = html.slice(html.indexOf('<article'), html.indexOf('</article>'));
-  const re = /<(h2|h3)([^>]*)>([\s\S]*?)<\/\1>/g;
+  const re = /<(h1|h2|h3)([^>]*)>([\s\S]*?)<\/\1>/g;
   const heads = []; let m;
-  while ((m = re.exec(art))) heads.push({ tag: m[1], t: text(m[3]), end: re.lastIndex });
+  while ((m = re.exec(art))) heads.push({ tag: m[1], t: text(m[3]), start: m.index, end: re.lastIndex });
   const SEC = { '성경에 담긴 보물': 1, '야외 봉사에 힘쓰십시오': 2, '그리스도인 생활': 3 };
-  const out = { t1: null, s1: [], s2: [], s3: [], cbs: null, co: null };
+  const out = { t1: null, s1: [], s2: [], s3: [], cbs: null, co: null, br: null, songs: [], rd: null, cbsRef: null };
   let sec = 0;
   heads.forEach((h, i) => {
-    if (h.tag === 'h2') { if (SEC[h.t]) sec = SEC[h.t]; return; }
+    if (h.tag === 'h1') return;
+    if (h.tag === 'h2') { if (SEC[h.t]) sec = SEC[h.t]; else if (!out.br) out.br = h.t; return; } // br: 이번 주 성경 읽기 (예: 에스겔 3-4장)
     const pm = /^(\d+)\.\s*(.+)$/.exec(h.t);
     if (!pm || !sec) return;
     const name = pm[2].trim();
-    const next = heads[i + 1] ? heads[i + 1].end : art.length;
+    const next = heads[i + 1] ? heads[i + 1].start : art.length;
     const body = text(art.slice(h.end, next));
     const mm = /\(\s*(\d+)\s*분\s*\)/.exec(body);
     const min = mm ? +mm[1] : null;
     // 시간 뒤의 형식 (예: "(15분) 토의." → 토의, "동영상 및 토의")
     const lm = /\(\s*\d+\s*분\s*\)\s*([^.(]{1,15})\./.exec(body);
     const label = lm && /[가-힣]/.test(lm[1]) ? lm[1].trim() : null;
-    if (sec === 1) { if (!out.s1.length) out.t1 = name; out.s1.push(min); } // t1: 10분 연설 주제
+    if (sec === 1) {
+      if (!out.s1.length) out.t1 = name; // t1: 10분 연설 주제
+      if (/성경 낭독/.test(name)) { const rm = /\(\s*\d+\s*분\s*\)\s*([^(]+?)\s*(\(|$)/.exec(body); if (rm) out.rd = rm[1].trim(); } // 예: 겔 3:16-27
+      out.s1.push(min);
+    }
     else if (sec === 2) out.s2.push([name, min]);
-    else if (/회중 성서 연구/.test(name)) out.cbs = min || 30;
+    else if (/회중 성서 연구/.test(name)) { out.cbs = min || 30; const cm = /\(\s*\d+\s*분\s*\)\s*(.+)$/.exec(body); if (cm) out.cbsRef = cm[1].trim().slice(0, 60); } // 예: 「용하」 20장
     else if (/봉사 강연/.test(name)) out.co = [name, min || 30];
     else out.s3.push([name, min, label]);
   });
+  // 노래 번호: 제목이나 본문 어디에 있든 순서대로 (시작 · 중간 · 마치는 노래)
+  for (const sm of text(art).matchAll(/노래\s*(\d{1,3})(?!\d)/g)) if (out.songs.length < 3) out.songs.push(+sm[1]);
   if (!out.s2.length && !out.s3.length) return null;
-  out.v = 2;
+  out.v = 3;
   return out;
 }
 
@@ -72,7 +79,7 @@ for (let i = 0; i < LOOKAHEAD; i++) {
   const lastWeek = isoWeekOf(new Date(Date.UTC(y, 11, 28))).week;
   if (w > lastWeek) { w -= lastWeek; y += 1; }
   const monday = isoWeekMonday(y, w);
-  if (data.weeks[monday] && data.weeks[monday].v === 2) continue; // 이미 있음
+  if (data.weeks[monday] && data.weeks[monday].v === 3) continue; // 이미 있음
   try {
     const page = await get(`${BASE}/ko/wol/meetings/r8/lp-ko/${y}/${w}`);
     const link = /href="(\/ko\/wol\/d\/r8\/lp-ko\/\d+)"[^>]*class="[^"]*pub-mwb/.exec(page);
