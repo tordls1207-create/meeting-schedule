@@ -2048,7 +2048,7 @@ function renderPeople(){
   h+='<p class="hint">'+live.length+'명 · “배정”을 끄면 그 사람은 자동 배정에서 빠지고 파트 체크도 모두 꺼져요. 다시 켜면 원래 체크가 돌아와요.</p>';
   var sv=ui.schoolBulk!=null?ui.schoolBulk:8;
   h+='<div class="callout" style="flex-wrap:wrap;gap:8px"><span><b>장로 · 봉사의 종의 학생 파트</b> (낭독 · 실연 · 보조 · 학생 연설) — 가끔만 들어가게</span>'+
-    '<span class="frow" style="margin:0"><select class="gsel" id="schoolBulk" aria-label="학생 파트 간격">'+SCHOOL_GAPS.filter(function(g){return g;}).map(function(g){ return '<option value="'+g+'"'+(sv===g?' selected':'')+'>'+schoolGapLabel(g)+'</option>'; }).join('')+'</select>'+
+    '<span class="frow" style="margin:0"><select class="gsel" id="schoolBulk" aria-label="학생 파트 간격">'+SCHOOL_GAPS.map(function(g){ return '<option value="'+g+'"'+(sv===g?' selected':'')+'>'+schoolGapLabel(g)+'</option>'; }).join('')+'</select>'+
     '<button class="btn" data-act="schoolBulk">장로 · 봉사의 종 모두 이렇게</button></span></div>';
   h+='<div class="tablewrap tall"><table class="stat plist"><thead><tr><th class="nmcol">이름</th><th>구분</th><th>배정</th><th>최소 간격</th><th>학생 파트</th><th>짝 금지</th>'+Sx.ROLES.map(function(r){return '<th class="rc">'+esc(ROLE_SHORT[r.key])+'</th>';}).join('')+'</tr></thead><tbody>';
   live.forEach(function(p,n){
@@ -2525,9 +2525,9 @@ document.addEventListener('click', function(ev){
     case 'avoidOpen': ui.avoidFor=el.dataset.id; ui.avoidQ=''; break;
     case 'closeAvoid': ui.avoidFor=null; ui.avoidQ=''; break;
     case 'schoolBulk':
-      var gv=+((document.getElementById('schoolBulk')||{}).value)||8, nS=0; ui.schoolBulk=gv;
-      livePeople().forEach(function(q){ if(!isSenior(q)) return; q.schoolGap=gv; q.roles=q.roles||[]; SCHOOL_ROLES.forEach(function(r){ if(q.roles.indexOf(r)<0) q.roles.push(r); }); nS++; });
-      changed(); toast(nS?'장로 · 봉사의 종 '+nS+'명: 학생 파트 '+schoolGapLabel(gv)+'으로 정했어요':'장로 · 봉사의 종이 없어요'); break;
+      var gv=parseInt((document.getElementById('schoolBulk')||{}).value,10); if(isNaN(gv)) gv=8; var nS=0; ui.schoolBulk=gv;
+      livePeople().forEach(function(q){ if(!isSenior(q)) return; q.schoolGap=gv; nS++; if(!gv) return; q.roles=q.roles||[]; SCHOOL_ROLES.forEach(function(r){ if(q.roles.indexOf(r)<0) q.roles.push(r); }); });
+      changed(); toast(nS?'장로 · 봉사의 종 '+nS+'명: 학생 파트 '+(gv?schoolGapLabel(gv)+'으로 정했어요':'제한을 모두 풀었어요'):'장로 · 봉사의 종이 없어요'); break;
     case 'avoidToggle': return;
     case 'fsLater': ui.fsHint=false; D.settings.fsLater=true; changed(); break;
     case 'makePlan':
