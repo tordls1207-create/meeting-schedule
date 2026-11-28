@@ -2172,7 +2172,7 @@ var CARD_CSS='.pc{background:#fff;color:#111;font-family:"Malgun Gothic","맑은
   '.pc *{box-sizing:border-box}.pc .ttl{text-align:center;font-size:44px;font-weight:800;letter-spacing:2px;padding:4px 0 10px;border-bottom:1px solid #999}'+
   '.pc .grid{flex:1;display:grid;grid-template-columns:1fr 1fr}.pc .wk{padding:8px 10px 10px 12px;display:flex;flex-direction:column;border-bottom:1px dashed #888;min-width:0}'+
   '.pc .wk.l{border-right:1px dashed #888}.pc .wide{grid-column:1/3;display:grid;grid-template-columns:1fr 1fr;border-bottom:1px dashed #888}.pc .wide .wk{border-bottom:0}'+
-  '.pc .dt{font-size:30px;font-weight:800;margin:2px 0 8px 16px;white-space:nowrap}.pc .dt .br{font-size:24px;font-weight:700;margin-left:12px}.pc .dt .nt{font-size:14px;font-weight:500;margin-left:10px;color:#444}'+
+  '.pc .dt{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 18px;font-size:28px;font-weight:800;margin:2px 0 8px 16px;white-space:nowrap}.pc .dt .br{font-size:22px;font-weight:700;border-left:2px solid #111;padding-left:8px;line-height:1}.pc .dt .nt{font-size:14px;font-weight:500;margin-left:10px;color:#444}'+
   '.pc .sp{text-align:center;font-size:13.5px;margin:0 0 6px;white-space:nowrap}.pc .sp i{font-style:normal;margin-left:22px}'+
   '.pc .r{display:flex;align-items:center;gap:10px;font-size:13.5px;line-height:1.35;min-height:25px;padding:2px 0}.pc .s1 .r{min-height:32px}'+
   '.pc .r .t{flex:1;min-width:0;padding-left:9px;text-indent:-9px}.pc .r .n{white-space:nowrap;text-align:right}'+
@@ -2211,7 +2211,8 @@ function cardBits(w){
   return o;
 }
 function cardHead(w,o,wide){
-  return '<div class="dt">'+weekRange(w.date)+(wide&&o.pg&&o.pg.br?'<span class="br">| '+esc(o.pg.br.replace(/\s*장\s*$/,''))+'</span>':'')+(w.note?'<span class="nt">'+esc(w.note)+'</span>':'')+'</div>';
+  // 날짜 옆에 이번 주 성경 읽기 범위 (교재에서 가져옴, 예: | 에스겔 3-4장)
+  return '<div class="dt"><span>'+weekRange(w.date)+'</span>'+(o.pg&&o.pg.br?'<span class="br">'+esc(o.pg.br)+'</span>':'')+(w.note?'<span class="nt">'+esc(w.note)+'</span>':'')+'</div>';
 }
 function cardTop(w,o){
   var c=o.chair, op=c?(c.openPrayer?nameOf(c.openPrayer):(D.settings.openPrayer==='separate'?'':nameOf(c.main))):'', cp=o.prayer?nameOf(o.prayer.main):'';
