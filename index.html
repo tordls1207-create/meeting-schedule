@@ -1577,6 +1577,15 @@ function retitleAll(){
   }); });
   return n;
 }
+// 달에 빠진 앞으로의 주를 채움 (날짜 방식이 바뀌어 한두 주만 옮겨진 달 등). 채운 주만 자동 배정
+function fillMonth(k){
+  var M=D.months[k]; if(!M) return 0;
+  var pk=k.split('-'), full=Sx.makeMonth(+pk[0],+pk[1],D.settings.weekday,D.settings.dateMode==='meeting'), t=today(), added=0;
+  full.weeks.forEach(function(fw){ if(fw.date<t) return; if(M.weeks.some(function(w){ return mondayKey(w.date)===mondayKey(fw.date); })) return;
+    var pg=progFor(fw); if(pg) applyProgram(fw,pg); M.weeks.push(fw); added++; });
+  if(added){ M.weeks.sort(function(a,b){ return a.date<b.date?-1:1; }); Sx.autoAssign(D,k,{keepFilled:true}); }
+  return added;
+}
 function monthAfterToday(){ var t=new Date(), y=t.getFullYear(), m=t.getMonth()+2; if(m>12){ m=1; y++; } return y+'-'+('0'+m).slice(-2); }
 
 function applyImport(weeks){
@@ -2113,6 +2122,8 @@ document.addEventListener('click', function(ev){
     case 'month': ui.month=el.dataset.v; ui.confirm=null; break;
     case 'addMonth':
       if(!D.settings.openPrayer){ ui.ask={next:'[data-act="addMonth"]'}; break; }
+      var lastK0=monthKeys().slice(-1)[0], filled0=lastK0?fillMonth(lastK0):0;
+      if(filled0){ ui.month=lastK0; changed(); toast(mlabel(lastK0)+'에 빠진 '+filled0+'주를 먼저 채웠어요. 한 번 더 누르면 다음 달을 만들어요'); break; }
       var k=nextMonthKey(), pp=k.split('-');
       D.months[k]=Sx.makeMonth(+pp[0],+pp[1],D.settings.weekday,D.settings.dateMode==='meeting');
       var pa=applyProgramsToMonth(k,false);
