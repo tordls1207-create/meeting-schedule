@@ -523,6 +523,15 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
   }
 
   // 성별: 저장된 값이 없으면 구분(자매 → 여자, 그 밖 → 남자)으로
+  // 학생 파트: 낭독 · 실연 · 보조 · 학생 연설 (장로·봉사의 종은 사람마다 ‘몇 주에 한 번’ 제한을 둘 수 있음)
+  var SCHOOL_R = { reading: 1, student: 1, assistant: 1, studentTalk: 1 };
+  function schoolTooSoon(p, date, events) {
+    var g = p && p.schoolGap; if (!(g > 1)) return false;
+    for (var i = 0; i < events.length; i++) { var e = events[i];
+      if (e.pid !== p.id || !SCHOOL_R[e.role] || e.date === date) continue;
+      if (Math.abs(daysBetween(e.date, date)) < g * 7) return true; }
+    return false;
+  }
   function genderOf(p) { return p ? (p.gender || (GROUP[groupOf(p)] || {}).gender || null) : null; }
 
   function eligible(person, role, opts) {
@@ -592,8 +601,10 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
       // 사람마다 정한 최소 간격(주) 안에 다른 배정이 있으면 뒤로 (사람이 모자라면 그래도 고름)
       st.gap = p.minGap || 0;
       st.gapShort = st.gap > 1 && st.dAny < st.gap * 7;
+      st.schoolGap = SCHOOL_R[role] ? (p.schoolGap || 0) : 0;
+      st.schoolShort = st.schoolGap > 1 && schoolTooSoon(p, week.date, events);
       st.jitter = rng ? rng() * 6 : 0;
-      st.total = st.score + st.jitter - (st.busy ? 1000 : 0) - (st.gapShort ? 500 : 0) - (ok ? 0 : 2000);
+      st.total = st.score + st.jitter - (st.busy ? 1000 : 0) - (st.gapShort ? 500 : 0) - (st.schoolShort ? 700 : 0) - (ok ? 0 : 2000);
       out.push(st);
     });
     out.sort(function (a, b) { return b.total - a.total || a.person.name.localeCompare(b.person.name, 'ko'); });
@@ -670,6 +681,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
         else if ((person.roles || []).indexOf(role) < 0) out[key] = '자격 미체크';
         else if (slot === 'asst' && p.main && pm[p.main] && !pm[p.main].deleted && avoids(pm[p.main], person)) out[key] = '짝 금지';
         else if (slot === 'asst' && KINDS[p.kind].sameGender && p.main && pm[p.main] && !pm[p.main].deleted && genderOf(pm[p.main]) !== genderOf(person)) out[key] = '성별 다름';
+        else if (events && SCHOOL_R[role] && person.schoolGap > 1 && schoolTooSoon(person, week.date, events)) out[key] = '학생 파트 ' + person.schoolGap + '주 간격 안 됨';
         else if (events && person.minGap > 1 && events.some(function (e) { return e.pid === pid && e.date !== week.date && Math.abs(daysBetween(e.date, week.date)) < person.minGap * 7; })) out[key] = person.minGap + '주 간격 안 됨';
       });
     });
@@ -680,7 +692,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
     ROLES: ROLES, ROLE: ROLE, KINDS: KINDS, GROUPS: GROUPS, GROUP: GROUP, groupOf: groupOf, parseRoster: parseRoster, DEFAULT_PARTS: DEFAULT_PARTS,
     uid: uid, makePart: makePart, defaultParts: defaultParts, makeMonth: makeMonth, meetingDates: meetingDates,
     slotRole: slotRole, collectEvents: collectEvents, rank: rank, stats: stats, autoAssign: autoAssign,
-    issues: issues, avoids: avoids, genderOf: genderOf, SLOTS: SLOTS, isNeedsPart: isNeedsPart, daysBetween: daysBetween, personMap: personMap, mulberry32: mulberry32
+    issues: issues, avoids: avoids, genderOf: genderOf, SCHOOL_R: SCHOOL_R, SLOTS: SLOTS, isNeedsPart: isNeedsPart, daysBetween: daysBetween, personMap: personMap, mulberry32: mulberry32
   };
 });
 
@@ -1153,9 +1165,10 @@ function renderPicker(){
   var bestShown=false;
   list.forEach(function(c){
     var tags='';
-    if(!bestShown && c.eligible && !c.busy && !c.gapShort){ tags+='<span class="tag best">추천</span>'; bestShown=true; }
+    if(!bestShown && c.eligible && !c.busy && !c.gapShort && !c.schoolShort){ tags+='<span class="tag best">추천</span>'; bestShown=true; }
     if(c.busy) tags+='<span class="tag w">이번 주 다른 배정</span>';
     else if(c.gapShort) tags+='<span class="tag w">'+c.gap+'주 간격 안 됨</span>';
+    else if(c.schoolShort) tags+='<span class="tag w">학생 파트 '+c.schoolGap+'주마다</span>';
     if(c.avoid) tags+='<span class="tag w">짝 금지</span>';
     else if(!c.eligible) tags+='<span class="tag w">자격 밖</span>';
     var meta=[];
@@ -1940,6 +1953,10 @@ function filterAvoid(){
   var qv=((document.getElementById('avq')||{}).value||'').trim(); ui.avoidQ=qv;
   document.querySelectorAll('.avrow').forEach(function(r){ r.hidden=!!qv && !nameMatch(r.dataset.name||'',qv); });
 }
+var SCHOOL_GAPS=[0,4,6,8,12,16,26];
+var SCHOOL_ROLES=['reading','student','assistant','studentTalk'];
+function schoolGapLabel(g){ return !g?'제한 없음':g===26?'반년에 한 번':g+'주에 한 번'; }
+function isSenior(p){ var g=Sx.groupOf(p); return g==='elder' || g==='ms'; }
 function sortedLive(){
   var ord={}; Sx.GROUPS.forEach(function(g,i){ ord[g.key]=i; });
   return livePeople().sort(function(a,b){ return (ord[Sx.groupOf(a)]-ord[Sx.groupOf(b)]) || a.name.localeCompare(b.name,'ko'); });
@@ -1979,17 +1996,23 @@ function renderPeople(){
     if(e.date<t && (!last[e.pid]||e.date>last[e.pid])) last[e.pid]=e.date;
     if(e.date>=t && (!next[e.pid]||e.date<next[e.pid])) next[e.pid]=e.date; });
   live=sortedLive();
+  h+='<p class="hint">“학생 파트”를 8주로 하면 그 장로·봉사의 종은 낭독·실연·보조·학생 연설을 8주에 한 번까지만 맡아요. 사람이 모자랄 때만 예외로 들어가요.</p>';
   h+='<p class="hint">“짝 금지”에서 고른 사람끼리는 실연의 학생·보조자나 회중 성서 연구의 사회·낭독으로 함께 배정되지 않아요.</p>';
   h+='<p class="hint">“최소 간격”을 3주로 하면 그 사람은 적어도 3주가 지나야 다시 배정돼요. 사람이 모자랄 때만 예외로 들어가고, 그 칸은 주황색으로 표시돼요.</p>';
   h+='<p class="hint">칸을 눌러 ✓를 켜고 끄면 그 사람이 맡을 수 있는 파트가 바뀌어요. 구분을 다시 고르면 기본값으로 돌아가요.</p>';
   h+='<p class="hint">'+live.length+'명 · “배정”을 끄면 그 사람은 자동 배정에서 빠지고 파트 체크도 모두 꺼져요. 다시 켜면 원래 체크가 돌아와요.</p>';
-  h+='<div class="tablewrap tall"><table class="stat plist"><thead><tr><th class="nmcol">이름</th><th>구분</th><th>배정</th><th>최소 간격</th><th>짝 금지</th>'+Sx.ROLES.map(function(r){return '<th class="rc">'+esc(ROLE_SHORT[r.key])+'</th>';}).join('')+'</tr></thead><tbody>';
+  var sv=ui.schoolBulk!=null?ui.schoolBulk:8;
+  h+='<div class="callout" style="flex-wrap:wrap;gap:8px"><span><b>장로 · 봉사의 종의 학생 파트</b> (낭독 · 실연 · 보조 · 학생 연설) — 가끔만 들어가게</span>'+
+    '<span class="frow" style="margin:0"><select class="gsel" id="schoolBulk" aria-label="학생 파트 간격">'+SCHOOL_GAPS.filter(function(g){return g;}).map(function(g){ return '<option value="'+g+'"'+(sv===g?' selected':'')+'>'+schoolGapLabel(g)+'</option>'; }).join('')+'</select>'+
+    '<button class="btn" data-act="schoolBulk">장로 · 봉사의 종 모두 이렇게</button></span></div>';
+  h+='<div class="tablewrap tall"><table class="stat plist"><thead><tr><th class="nmcol">이름</th><th>구분</th><th>배정</th><th>최소 간격</th><th>학생 파트</th><th>짝 금지</th>'+Sx.ROLES.map(function(r){return '<th class="rc">'+esc(ROLE_SHORT[r.key])+'</th>';}).join('')+'</tr></thead><tbody>';
   live.forEach(function(p,n){
     var i=D.people.indexOf(p);
     h+='<tr'+(p.active===false?' class="off"':'')+'><td class="nmcol"><span class="note" style="margin-right:6px">'+(n+1)+'</span><b>'+esc(p.name)+'</b></td>'+
       '<td>'+esc(Sx.GROUP[Sx.groupOf(p)].label)+'</td>'+
       '<td><label class="sw"><input type="checkbox" data-act="pactive" data-i="'+i+'"'+(p.active!==false?' checked':'')+' aria-label="'+esc(p.name)+' 배정"> '+(p.active!==false?'함':'안 함')+'</label></td>'+
       '<td><select class="gsel" data-act="pgap" data-i="'+i+'" aria-label="'+esc(p.name)+' 최소 간격">'+[0,2,3,4,5,6,7,8].map(function(g){ return '<option value="'+g+'"'+((p.minGap||0)===g?' selected':'')+'>'+(g?g+'주마다':'제한 없음')+'</option>'; }).join('')+'</select></td>'+
+      '<td>'+(isSenior(p)?'<select class="gsel" data-act="pschool" data-i="'+i+'" aria-label="'+esc(p.name)+' 학생 파트 간격">'+SCHOOL_GAPS.map(function(g){ return '<option value="'+g+'"'+((p.schoolGap||0)===g?' selected':'')+'>'+schoolGapLabel(g)+'</option>'; }).join('')+'</select>':'<span class="na">–</span>')+'</td>'+
       (function(){ var av=avoidList(p), nm=av.map(function(q){return q.name;});
         return '<td><button class="avb'+(av.length?' on':'')+'" data-act="avoidOpen" data-id="'+p.id+'" title="'+esc(nm.length?nm.join(', '):'짝이 되면 안 되는 사람 고르기')+'" aria-label="'+esc(p.name)+' 짝 금지">'+(av.length?esc(nm.length>2?nm.slice(0,2).join(', ')+' 외 '+(nm.length-2)+'명':nm.join(', ')):'없음')+'</button></td>'; })()+
       Sx.ROLES.map(function(r){ var act=p.active!==false, on=act&&(p.roles||[]).indexOf(r.key)>=0, dis=r.male&&p.gender!=='M';
@@ -2450,6 +2473,10 @@ document.addEventListener('click', function(ev){
     case 'closeAsk': ui.ask=null; break;
     case 'avoidOpen': ui.avoidFor=el.dataset.id; ui.avoidQ=''; break;
     case 'closeAvoid': ui.avoidFor=null; ui.avoidQ=''; break;
+    case 'schoolBulk':
+      var gv=+((document.getElementById('schoolBulk')||{}).value)||8, nS=0; ui.schoolBulk=gv;
+      livePeople().forEach(function(q){ if(!isSenior(q)) return; q.schoolGap=gv; q.roles=q.roles||[]; SCHOOL_ROLES.forEach(function(r){ if(q.roles.indexOf(r)<0) q.roles.push(r); }); nS++; });
+      changed(); toast(nS?'장로 · 봉사의 종 '+nS+'명: 학생 파트 '+schoolGapLabel(gv)+'으로 정했어요':'장로 · 봉사의 종이 없어요'); break;
     case 'avoidToggle': return;
     case 'fsLater': ui.fsHint=false; D.settings.fsLater=true; changed(); break;
     case 'makePlan':
@@ -2601,6 +2628,7 @@ document.addEventListener('change', function(ev){
     case 'pname': D.people[+el.dataset.i].name=el.value.trim()||D.people[+el.dataset.i].name; break;
     case 'pactive': D.people[+el.dataset.i].active=el.checked; break;
     case 'pgap': D.people[+el.dataset.i].minGap=+el.value||0; break;
+    case 'pschool': var ps=D.people[+el.dataset.i]; ps.schoolGap=+el.value||0; if(ps.schoolGap) SCHOOL_ROLES.forEach(function(r){ if((ps.roles=ps.roles||[]).indexOf(r)<0) ps.roles.push(r); }); break;
     case 'avoidToggle':
       var pa=livePeople().filter(function(q){return q.id===ui.avoidFor})[0], pb=livePeople().filter(function(q){return q.id===el.dataset.id})[0];
       if(!pa||!pb) return; setAvoid(pa,pb,el.checked); changed();
