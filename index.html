@@ -1683,8 +1683,9 @@ function importPreview(grid, year0){
   var opMode=openModeOf(weeks); weeks.forEach(function(w){ delete w._op; });
   var monN=weeks.filter(function(w){ return new Date(w.date+'T00:00:00Z').getUTCDay()===1; }).length;
   var dateMode=weeks.length?(monN>=weeks.length*0.6?'monday':'meeting'):null;
-  var mt=ui.imp&&ui.imp.meta; if(mt){ if(mt.opMode) opMode=mt.opMode; if(mt.dateMode) dateMode=mt.dateMode; }
-  return {weeks:weeks, unknown:Object.keys(unknown), total:total, matched:matched, fuzzy:fuzzy, yearWhy:yearWhy, opMode:opMode, dateMode:dateMode, undated:undated, exact:!!mt};
+  var meetWd=dateMode==='meeting'?mostWeekday(weeks.filter(function(w){ return !w.parts.some(isCoPart); }).map(function(w){ return w.date; })):null;   // 모임 날짜로 적힌 표면 그 요일
+  var mt=ui.imp&&ui.imp.meta; if(mt){ if(mt.opMode) opMode=mt.opMode; if(mt.dateMode) dateMode=mt.dateMode; if(mt.weekday!=null) meetWd=mt.weekday; }
+  return {weeks:weeks, unknown:Object.keys(unknown), total:total, matched:matched, fuzzy:fuzzy, yearWhy:yearWhy, opMode:opMode, dateMode:dateMode, meetWd:meetWd, undated:undated, exact:!!mt};
 }
 // 옛날 임명표에 나온 이름과, 그 사람이 했던 파트로 구분을 추측
 function inferRoster(grid){
@@ -1711,12 +1712,13 @@ function inferRoster(grid){
   var dated=raw.filter(function(x){ return x.m; }), dateMode=null;
   if(dated.length){ var dy=detectYear(grid, dated), mon=0;
     dated.forEach(function(x){ var y=x.y||dy.yearFor(x); if(new Date(Date.UTC(y,x.m-1,x.d)).getUTCDay()===1) mon++; });
-    dateMode=mon>=dated.length*0.6?'monday':'meeting'; }
+    dateMode=mon>=dated.length*0.6?'monday':'meeting';
+    if(dateMode==='meeting') var meetWdR=mostWeekday(dated.map(function(x){ var y=x.y||dy.yearFor(x); return new Date(Date.UTC(y,x.m-1,x.d)).toISOString().slice(0,10); })); }
   var mt=ui.imp&&ui.imp.meta;   // 이 앱에서 만든 파일이면 구분·날짜·시작 기도 방식을 그대로
   if(mt){ list.forEach(function(r){ var gk=mt.groups&&mt.groups[r.name]; if(gk && Sx.GROUP[gk]) r.group=gk; });
     list.sort(function(a,b){ return (ord[a.group]-ord[b.group]) || a.name.localeCompare(b.name,'ko'); });
-    if(mt.dateMode) dateMode=mt.dateMode; }
-  return {weeks:raw.length, list:list, opMode:(mt&&mt.opMode)||openModeOf(wks), dateMode:dateMode, exact:!!mt};
+    if(mt.dateMode) dateMode=mt.dateMode; if(mt.weekday!=null) meetWdR=mt.weekday; }
+  return {weeks:raw.length, list:list, opMode:(mt&&mt.opMode)||openModeOf(wks), dateMode:dateMode, meetWd:meetWdR!=null?meetWdR:null, exact:!!mt};
 }
 // 모든 주를 그 주 월요일이 속한 달로 옮김 (예전 데이터 정리용)
 function regroupMonths(){
@@ -2270,8 +2272,21 @@ var SLIP_CSS='.s89{box-sizing:border-box;width:450px;height:636px;background:#ff
   '.s89 .nt{margin-top:auto;font-size:12.5px;line-height:1.6;color:#222}.s89 .nt b{font-weight:700}'+
   '.s89p{display:grid;grid-template-columns:450px 450px;background:#fff;width:900px}.s89p .s89{outline:1px dashed #aaa;outline-offset:-1px}';
 function ensureSlipCss(){ if(!document.getElementById('slipcss')){ var st=document.createElement('style'); st.id='slipcss'; st.textContent=SLIP_CSS; document.head.appendChild(st); } }
+// 모임 요일 바꾸기: 앞으로 쓸 주들의 날짜도 그 요일로 (가져온 기록은 적힌 날짜 그대로)
+function setWeekday(n){
+  n=+n; if(isNaN(n)) return 0; var moved=0; D.settings.weekday=n;
+  var off=(n+6)%7;
+  Object.keys(D.months).forEach(function(k){ D.months[k].weeks.forEach(function(w){ if(w.imported||w.manualHist) return;
+    var t=new Date(mondayKey(w.date)+'T00:00:00Z'); t.setUTCDate(t.getUTCDate()+off); var nd=t.toISOString().slice(0,10); if(nd!==w.date){ w.date=nd; moved++; } }); });
+  if(moved){ regroupMonths(); if(ui.month && !D.months[ui.month]) ui.month=monthKeys().slice(-1)[0]||null; }
+  return moved;
+}
+var WD_NAMES=['일','월','화','수','목','금','토'];
+function mostWeekday(dates){ var c={}, b=null; dates.forEach(function(d){ var k=new Date(d+'T00:00:00Z').getUTCDay(); c[k]=(c[k]||0)+1; if(b==null||c[k]>c[b]) b=k; }); return b; }
 // 과제 일자는 실제 모임 날짜
-function meetingDay(w){ var t=new Date(mondayKey(w.date)+'T00:00:00Z'); t.setUTCDate(t.getUTCDate()+((D.settings.weekday!=null?D.settings.weekday:2)+6)%7); return t.toISOString().slice(0,10); }
+function meetingDay(w){
+  if((w.imported||w.manualHist) && new Date(w.date+'T00:00:00Z').getUTCDay()!==1) return w.date;   // 기록에 적힌 실제 모임 날짜
+  var t=new Date(mondayKey(w.date)+'T00:00:00Z'); t.setUTCDate(t.getUTCDate()+((D.settings.weekday!=null?D.settings.weekday:2)+6)%7); return t.toISOString().slice(0,10); }
 function slipsFor(w){
   if(!w || w.skip) return [];
   var out=[], n=0, day=meetingDay(w).replace(/-/g,'.');
@@ -2341,6 +2356,8 @@ function renderSlips(){
   var wi=ui.slip.w, list=slipsFor(M.weeks[wi]), bz=ui.busy?' disabled':'';
   var h='<div class="ov" data-act="closeSlip"><div class="sheet wide" data-stop="1" role="dialog" aria-modal="true" aria-labelledby="slT">'+
     '<header><h3 id="slT">학생 과제 용지</h3><p>낭독 · 실연 · 학생 연설을 맡은 사람에게 주는 과제 용지예요. 한 사람에 한 장씩 따로 저장돼요. 이미지는 카톡으로 보내고, PDF는 한 쪽에 한 장씩 인쇄돼요.</p></header><div class="wedbody">';
+  var wdN=D.settings.weekday!=null?D.settings.weekday:2;
+  h+='<div class="frow"><label for="slipWd">우리 회중 집회 요일</label><select id="slipWd" class="gsel" data-act="setWd">'+WD_NAMES.map(function(d,i){ return '<option value="'+i+'"'+(i===wdN?' selected':'')+'>'+d+'요일</option>'; }).join('')+'</select><span class="note">과제 용지의 일자가 이 요일 날짜로 들어가요</span></div>';
   h+='<div class="frow"><label for="slipWeek">주</label><select id="slipWeek" class="gsel" data-act="slipWeek">'+M.weeks.map(function(x,i){ var n=slipsFor(x).length;
     return '<option value="'+i+'"'+(i===wi?' selected':'')+'>'+wd(x.date)+(x.skip?' · 모임 없음':' · '+n+'장')+'</option>'; }).join('')+'</select></div>';
   if(!list.length) h+='<div class="callout">이 주에는 배정된 학생 과제가 없어요.</div>';
@@ -2388,7 +2405,7 @@ function embedData(keys){
     });
     g.push([]);
   }); });
-  var json=JSON.stringify({v:1, grid:g, groups:groups, opMode:D.settings.openPrayer||null, dateMode:D.settings.dateMode||'monday'});
+  var json=JSON.stringify({v:1, grid:g, groups:groups, opMode:D.settings.openPrayer||null, dateMode:D.settings.dateMode||'monday', weekday:D.settings.weekday});
   return 'MWS1:'+btoa(unescape(encodeURIComponent(json)));
 }
 function readEmbed(s){
@@ -2606,6 +2623,7 @@ document.addEventListener('click', function(ev){
       ui.draft=keepRows.concat(addL.map(function(r){ return {name:r.name, group:r.group, guess:true}; }));
       if(!ui.draft.length) ui.draft=[{name:'',group:null}];
       toast(addL.length?addL.length+'명을 아래 줄에 채웠어요. 구분을 확인하고 “명단'+(ctxS==='welcome'?' 만들고 시작하기':'에 넣기')+'”를 눌러 주세요':'새로 넣을 이름이 없어요. 모두 이미 명단에 있어요');
+      var wdS=ui.imp.roster.meetWd; if(wdS!=null){ if(ctxS==='welcome') ui.wwd=wdS; else if(D.settings.weekday!==wdS){ setWeekday(wdS); toast('모임 요일을 '+WD_NAMES[wdS]+'요일로 맞췄어요 (옛날 임명표와 같게)'); } }
       var dmS=ui.imp.roster.dateMode;
       if(dmS){ if(ctxS==='welcome') ui.wdateMode=dmS; else if((D.settings.dateMode||'monday')!==dmS){ D.settings.dateMode=dmS; regroupMonths(); if(ui.month && !D.months[ui.month]) ui.month=monthKeys().slice(-1)[0]; changed(); toast('날짜를 '+(dmS==='monday'?'그 주 월요일':'모임 요일')+'로 보여 주게 바꿨어요 (옛날 임명표와 같게)'); } }
       var opM=ui.imp.roster.opMode;
@@ -2623,6 +2641,7 @@ document.addEventListener('click', function(ev){
       }
       if(pvA.opMode && (D.settings.openPrayer||'chair')!==pvA.opMode) setOpenMode(pvA.opMode, false);
       if(pvA.dateMode && D.settings.dateMode!==pvA.dateMode){ D.settings.dateMode=pvA.dateMode; regroupMonths(); }
+      if(pvA.meetWd!=null && D.settings.weekday!==pvA.meetWd) setWeekday(pvA.meetWd);
       var impW=pvA.weeks, nI=applyImport(impW), lastK=dayKey(impW[impW.length-1].date).slice(0,7);
       ui.imp=null; ui.month=lastK; ui.tab='plan'; changed(); toast(nI+'주를 가져온 그대로 넣었어요'+(nF?' · '+(addLive?'명단에 '+nF+'명 추가':'그 당시 성원 '+nF+'명 기록'):'')+'. 앞으로 새로 짜는 달부터 이 기록을 보고 배정해요'); break;
     case 'bkLater': ui.bkLater=true; break;
@@ -2853,7 +2872,7 @@ document.addEventListener('change', function(ev){
     case 'statTo': ui.stat.to=el.value; ui.stat.preset='custom'; if(!ui.stat.from) ui.stat.from=el.value; if(ui.stat.from>ui.stat.to) ui.stat.from=el.value; render(); return;
     case 'awayAdd': if(el.value){ var pa=D.people[+el.dataset.i]; pa.away=pa.away||[]; if(pa.away.indexOf(el.value)<0) pa.away.push(el.value); pa.away.sort(); } break;
     case 'setTitle': D.settings.title=el.value; break;
-    case 'setWd': D.settings.weekday=+el.value; break;
+    case 'setWd': var mvW=setWeekday(el.value); toast('모임 요일을 '+WD_NAMES[+el.value]+'요일로 정했어요'+(mvW?' · '+mvW+'주의 날짜를 맞췄어요':'')); break;
     case 'showAll': return;
     case 'restoreImp': return;
     case 'restore':
