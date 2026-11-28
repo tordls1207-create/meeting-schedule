@@ -311,6 +311,7 @@ table.plist td .na{color:var(--line)}
 .askopts .btn b{font-size:15px}
 .askopts .btn small{font-size:12px;opacity:.85}
 .opcb{display:inline-flex;gap:6px;align-items:center}
+.chip.hist{border-style:dashed}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px;z-index:60}
 textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:8px}
 @media (prefers-reduced-motion:no-preference){.nm,.chip,.btn,.cand{transition:background-color .12s,border-color .12s}}
@@ -884,7 +885,9 @@ function render(){
 function renderPlan(){
   var keys=monthKeys();
   var h='<div class="bar">';
-  keys.forEach(function(k){ h+='<button class="chip" data-act="month" data-v="'+k+'" aria-pressed="'+(ui.month===k)+'">'+mlabel(k)+'</button>'; });
+  var mpw=missingPastWeeks();
+  h+='<button class="chip add" data-act="addPrevMonth" title="지난 임명표를 직접 넣을 주를 만들어요">＋ '+(mpw?esc(mlabel(mpw.k))+' 지난 '+mpw.weeks.length+'주':esc(mlabel(prevMonthKey())))+' (지난 기록)</button>';
+  keys.forEach(function(k){ h+='<button class="chip'+(D.months[k].history?' hist':'')+'" data-act="month" data-v="'+k+'" aria-pressed="'+(ui.month===k)+'">'+mlabel(k)+'</button>'; });
   h+='<button class="chip add" data-act="addMonth">＋ '+esc(nextMonthKey()?mlabel(nextMonthKey()):'')+' 추가</button></div>';
   if(!ui.month || !D.months[ui.month]){ return h+'<div class="callout">아직 계획표가 없어요. 위의 “추가”를 눌러 첫 달을 만드세요.</div>'; }
   var M=D.months[ui.month];
@@ -935,7 +938,8 @@ function renderPlan(){
   h+='<label class="opcb note"><input type="checkbox" id="planDateCb" data-act="dateCb"'+(D.settings.dateMode==='meeting'?' checked':'')+'> 날짜를 모임 요일로</label>';
   h+='<label class="opcb note"><input type="checkbox" id="planThemeCb" data-act="themeCb"'+(useThemes()?' checked':'')+'> 연설·토의 주제 제목 쓰기</label>';
   h+='<label class="opcb note"><input type="checkbox" id="planOpenCb" data-act="openSepCb"'+(D.settings.openPrayer==='separate'?' checked':'')+'> 시작 기도 따로 배정</label>';
-  h+='<button class="btn primary" data-act="auto">'+(st.filled?'자동 배정 다시 하기':'자동 배정하기')+'</button>';
+  if(M.history) h+='<span class="note">지난 기록 달이에요 · 이름을 눌러 직접 넣어요 (자동 배정은 안 해요)</span>';
+  else h+='<button class="btn primary" data-act="auto">'+(st.filled?'자동 배정 다시 하기':'자동 배정하기')+'</button>';
   h+='<button class="btn" data-act="clearMonth"'+(st.filled?'':' disabled title="비울 배정이 없어요"')+'>배정 모두 비우기</button>';
   h+='<button class="btn danger" data-act="delMonth">이 달 삭제</button>';
   h+='</div>';
@@ -955,10 +959,11 @@ function hasAssigned(M){ return M.weeks.some(function(w){ return w.parts.some(fu
 
 function nameBtn(w,wi,p,pi,slot,iss){
   var people=pm(), id=p[slot], key=p.id+':'+slot, lock=p.lock&&p.lock[slot];
-  var cls='nm'+(slot==='asst'?' asst':'')+(id?'':(lock?' blankfix':' empty'))+(iss[key]&&iss[key]!=='빈칸'?' issue':'');
+  var histE=w && w.manualHist && !id;
+  var cls='nm'+(slot==='asst'?' asst':'')+(id?'':((lock&&!histE)?' blankfix':' empty'))+(iss[key]&&iss[key]!=='빈칸'?' issue':'');
   var needs=slot==='main' && Sx.isNeedsPart(p);
-  var label = id ? nameOf(id) : (needs?'＋ 배정':(lock?'—':'＋ 배정'));
-  return '<button class="'+cls+'" data-act="pick" data-w="'+wi+'" data-p="'+pi+'" data-s="'+slot+'" title="'+esc(iss[key]||'')+'">'+esc(label)+(lock?'<span class="lk" aria-label="고정">📌</span>':'')+'</button>'+
+  var label = id ? nameOf(id) : (needs||histE?'＋ 배정':(lock?'—':'＋ 배정'));
+  return '<button class="'+cls+'" data-act="pick" data-w="'+wi+'" data-p="'+pi+'" data-s="'+slot+'" title="'+esc(iss[key]||'')+'">'+esc(label)+(lock&&!histE?'<span class="lk" aria-label="고정">📌</span>':'')+'</button>'+
     (iss[key]&&iss[key]!=='빈칸'?'<span class="iss">'+esc(iss[key])+'</span>':'');
 }
 
@@ -1882,7 +1887,7 @@ function renderSettings(){
     '<li>같은 주에 두 파트는 피합니다. 사람이 모자랄 때만 겹치고, 그때는 “같은 주 중복”으로 표시됩니다.</li>'+
     '<li>불참 날짜가 등록된 주에는 배정하지 않습니다.</li>'+
     '<li>직접 고른 칸과 확정한 달은 📌 고정돼서 다시 배정해도 바뀌지 않습니다.</li></ul></div>';
-  h+='<div class="panel"><h2>예전 임명표 가져오기</h2><p>엑셀·구글 시트로 만든 지난 임명표를 복사해 넣거나 파일로 올리면, 자동 배정이 그 기록부터 이어서 순번을 돌려요.</p><div class="bar"><button class="btn primary" data-act="impOpen">예전 임명표 가져오기</button></div></div>';
+  h+='<div class="panel"><h2>예전 임명표 가져오기</h2><p>엑셀·구글 시트로 만든 지난 임명표를 복사해 넣거나 파일로 올리면, 자동 배정이 그 기록부터 이어서 순번을 돌려요.</p><div class="bar"><button class="btn primary" data-act="impOpen">예전 임명표 가져오기</button><button class="btn" data-act="addPrevMonth">직접 입력하기</button></div><p>파일이 없으면 “직접 입력하기”로 지난 달을 만들고, 이름을 눌러 그때 맡았던 사람을 넣으면 돼요. 명단에 없는 사람은 검색칸에 이름을 그대로 치면 들어가요.</p></div>';
   h+='<div class="panel"><h2>파일 자동 저장</h2>';
   h+='<div class="callout" style="flex-direction:column;align-items:flex-start;gap:4px"><span>✅ <b>컴퓨터의 크롬·엣지</b>에서만 쓸 수 있어요.</span><span>❌ <b>아이패드·아이폰·안드로이드 폰</b>, 그리고 사파리·파이어폭스에서는 안 돼요.</span>'+
     '<span>그런 기기에서는 명단이나 계획표를 고친 뒤 아래 <b>“백업 파일 저장”</b>을 꼭 눌러 파일 앱·iCloud·구글 드라이브에 보관하세요. 기기를 바꾸면 “백업 불러오기”로 옮기면 돼요. 아이패드·폰은 사파리에서 <b>홈 화면에 추가</b>해서 쓰면 더 안전해요.</span></div>';
@@ -2038,6 +2043,19 @@ async function download(filename, data){
 }
 
 /* ---------- 동작 ---------- */
+// 첫 달에 빠진 지난 주들 (예: 11월에 11/30 주만 있을 때 11/2~11/23)
+function missingPastWeeks(){
+  var k=monthKeys()[0]; if(!k) return null; var M=D.months[k], pk=k.split('-');
+  var full=Sx.makeMonth(+pk[0],+pk[1],D.settings.weekday,D.settings.dateMode==='meeting'), t=today();
+  var miss=full.weeks.filter(function(fw){ return fw.date<t && !M.weeks.some(function(w){ return mondayKey(w.date)===mondayKey(fw.date); }); });
+  return miss.length?{k:k, weeks:miss}:null;
+}
+function prevMonthKey(){
+  var keys=monthKeys(), y, m;
+  if(keys.length){ var p=keys[0].split('-'); y=+p[0]; m=+p[1]-1; }
+  else { var t=new Date(); y=t.getFullYear(); m=t.getMonth(); }
+  if(m<1){ m=12; y--; } return y+'-'+('0'+m).slice(-2);
+}
 function nextMonthKey(){
   var keys=monthKeys(); var y,m;
   if(keys.length){ var p=keys[keys.length-1].split('-'); y=+p[0]; m=+p[1]+1; if(m>12){m=1;y++;} }
@@ -2196,7 +2214,17 @@ document.addEventListener('click', function(ev){
       var nb2=nextSel&&document.querySelector(nextSel); if(nb2) nb2.click(); return;
     case 'closeAsk': ui.ask=null; break;
     case 'fsLater': ui.fsHint=false; D.settings.fsLater=true; changed(); break;
+    case 'addPrevMonth':
+      var histWk=function(w){ var pg=progFor(w); if(pg) applyProgram(w,pg); w.edited=true; w.manualHist=true; w.parts.forEach(function(p){ p.lock={main:true,asst:true}; }); return w; };
+      var mpw2=missingPastWeeks(), kp;
+      if(mpw2){ kp=mpw2.k; mpw2.weeks.forEach(function(w){ D.months[kp].weeks.push(histWk(w)); }); D.months[kp].weeks.sort(function(a,b){ return a.date<b.date?-1:1; }); }
+      else { kp=prevMonthKey(); var pp2=kp.split('-'), MP=Sx.makeMonth(+pp2[0],+pp2[1],D.settings.weekday,D.settings.dateMode==='meeting');
+        MP.history=true; MP.ready=true; MP.weeks.forEach(histWk); D.months[kp]=MP; }
+      ui.month=kp; ui.tab='plan'; changed();
+      toast(mlabel(kp)+'을 만들었어요. 날짜 아래 ✎로 파트를 맞추고, 이름을 눌러 그때 맡은 사람을 넣어 주세요');
+      break;
     case 'auto':
+      if(M && M.history){ toast('지난 기록 달은 자동 배정하지 않아요. 이름을 눌러 직접 넣어 주세요'); return; }
       if(!D.settings.openPrayer){ ui.ask={next:'.planfoot [data-act="auto"]'}; break; }
       var r=Sx.autoAssign(D, ui.month, {});
       M.ready=true; changed(); toast(r.filled+'칸을 채웠어요'+(r.empty?' · 맡을 사람이 없어 '+r.empty+'칸이 비었어요':'')); break;
