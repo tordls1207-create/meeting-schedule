@@ -1367,7 +1367,7 @@ function parseTSV(text){ return String(text||'').replace(/\r/g,'').split('\n').m
 var DATE_RE=/^(\d{1,2})\s*(?:[\/.]|월)\s*(\d{1,2})\s*일?$/;
 // 날짜 칸 읽기: 7/1, 7월 1일, 7월 1-7일, 2025-07-01, 2025. 7. 1., 25.7.1, 7/1/2025, 엑셀 날짜 숫자 → [월, 일, 연도(있으면)]
 function parseDateCell(v){
-  var t=cstr(v).replace(/\([^)]*\)/g,' ').replace(/[(（][^)）]*$/,'').trim(); if(!t) return null;
+  var t=cstr(v).replace(/\s*[|｜].*$/,'').replace(/\([^)]*\)/g,' ').replace(/[(（][^)）]*$/,'').trim(); if(!t) return null;
   var m, ok=function(mo,d){ return mo>=1&&mo<=12&&d>=1&&d<=31; }, yy=function(y){ y=+y; return y<100?2000+y:y; };
   if((m=/^(20\d{2}|\d{2})\s*(?:[.\/\-]|년)\s*(\d{1,2})\s*(?:[.\/\-]|월)\s*(\d{1,2})\s*[.일]?(?:\s*[-~]\s*\d{1,2}\s*일?)?$/.exec(t)) && ok(+m[2],+m[3])) return [+m[2],+m[3],yy(m[1])];
   if((m=/^(\d{1,2})\s*[\/\-]\s*(\d{1,2})\s*[\/\-]\s*(20\d{2}|\d{2})$/.exec(t)) && ok(+m[1],+m[2])) return [+m[1],+m[2],yy(m[3])];
@@ -1375,7 +1375,7 @@ function parseDateCell(v){
   return null;
 }
 function findDate(g,r,c){
-  var spots=[[r,c-1],[r,c-2],[r+1,c-1],[r-1,c-1],[r-1,c],[r-2,c],[r-2,c-1],[r+1,c-2]];
+  var spots=[[r,c-1],[r,c-2],[r+1,c-1],[r-1,c-1],[r-1,c],[r-2,c],[r-2,c-1],[r+1,c-2],[r-3,c],[r-2,c+1],[r-3,c+1],[r-3,c-1]];
   for(var i=0;i<spots.length;i++){ var rr=spots[i][0], cc=spots[i][1]; if(rr<0||cc<0||!g[rr]) continue; var p=parseDateCell(g[rr][cc]); if(p) return p; }
   return null;
 }
@@ -1411,6 +1411,9 @@ function rowNames(row, c, limit){
     var labeled=/^[(\[]?\s*(보조자?|낭독자?|학생|실연)\s*[)\]]?\s*[:：]?\s*[가-힣]/.test(v) || /[(\[]\s*(보조자?|낭독자?)\s*[)\]]\s*$/.test(v);
     if(!labeled && (NOT_NAME.test(v) || looksPart(v))) continue;
     v.split(/\s*[\/·,]\s*/).forEach(function(piece){
+      var pr=/^([^()（）]+?)\s*[(（]\s*([^()（）]+?)\s*[)）]?[^가-힣]*$/.exec(piece);   // “학생(보조자)”
+      if(pr && !/^(보조자?|낭독자?|학생|실연)$/.test(pr[2].replace(/\s+/g,'')) && !/^[(\[]?\s*(보조자?|낭독자?|학생|실연)/.test(piece)){
+        var pa=cleanName(pr[1]), pb=cleanName(pr[2]); if(pa && pb){ toks.push({lab:'m'}); toks.push({name:pa}); toks.push({lab:'a'}); toks.push({name:pb}); return; } }
       var m=/^[(\[]?\s*(보조자?|낭독자?|학생|실연)\s*[)\]]?\s*[:：]?\s*(.+)$/.exec(piece);
       if(m){ toks.push({lab:/보조|낭독/.test(m[1])?'a':'m'}); piece=m[2]; }
       var am=/^(.+?)\s*[(\[]\s*(보조자?|낭독자?)\s*[)\]]$/.exec(piece);   // “이름(보조)”
@@ -1427,7 +1430,10 @@ function rowNames(row, c, limit){
   });
   return {name:main, asst:asst};
 }
-function isChairTitle(v){ var h=cstr(v).replace(/[^가-힣]/g,''); return h==='사회' || h==='사호' || h==='사화' || (/^사[회호화]$/.test(h.slice(0,2)) && h.length<=3 && cstr(v).length<=8); }
+// 카드 형식: 앞의 “·” 같은 기호를 떼고 읽음
+function normTitle(v){ return cstr(v).replace(/^[\s·•ㆍ.,:：;'"‘’“”`\-–—|ㅣ_]+/,'').trim(); }
+var SEC_BAR=/(담긴\s*보물|힘\s*쓰\s*십\s*시\s*오|^그\s*리\s*스\s*도\s*인\s*생\s*활)\s*$/;
+function isChairTitle(v){ var h=normTitle(v).replace(/[^가-힣]/g,''); if(/^(생활과봉사)?집회사회자?$/.test(h) || h==='사회자') return true; return h==='사회' || h==='사호' || h==='사화' || (/^사[회호화]$/.test(h.slice(0,2)) && h.length<=3 && cstr(v).length<=8); }
 function parseGrid(g){
   var out=[], rows=g.length, cols=0; g.forEach(function(r){ if(r.length>cols) cols=r.length; });
   var titleCols=[]; for(var cc=0;cc<cols;cc++){ for(var r0=0;r0<rows;r0++){ if(isChairTitle((g[r0]||[])[cc])){ titleCols.push(cc); break; } } }
@@ -1436,16 +1442,30 @@ function parseGrid(g){
     var dt=findDate(g,r,c);
     var tRows=[];
     for(var rr=r; rr<rows; rr++){
-      var t=cstr((g[rr]||[])[c]); if(rr>r && isChairTitle(t)) break;
+      var t=normTitle((g[rr]||[])[c]); if(rr>r && isChairTitle(t)) break;
       if(!t) continue;
+      if(rr>r && (parseDateCell(t) || /생활과\s*봉사(\s*계획표)?\s*$/.test(t))) break;   // 카드 형식: 다음 주 날짜, 다음 장 제목
+      if(rr>r && (SEC_BAR.test(t) || /^노래\s*\d/.test(t) || !/[가-힣].*[가-힣]/.test(t))) continue;   // 구역 띠, 노래 줄, 잡글자
       tRows.push(rr);
       if(/마치는\s*기도/.test(t)) break;
+      if(/회중\s*성서\s*연구|봉사\s*강연/.test(t)){                     // 카드 형식은 여기서 끝 (아래에 마치는 기도가 있으면 계속)
+        var nx=rr+1; while(nx<rows && !normTitle((g[nx]||[])[c])) nx++;
+        if(!(nx<rows && /마치는\s*기도/.test(normTitle(g[nx][c])))) break; }
     }
     var nextT=titleCols.filter(function(x){ return x>c; })[0], limit=nextT!=null?nextT-2:Math.min(cols-1,c+8);
     if(limit<c+1) limit=c+1;
-    var items=tRows.map(function(rr){ var row=g[rr]||[], nm=rowNames(row,c,limit);
-      return {title:cstr(row[c]), name:nm.name, asst:nm.asst}; });
-    colBlocks.push({m:dt?dt[0]:null, d:dt?dt[1]:null, y:dt&&dt[2]?dt[2]:null, items:items});
+    var items=tRows.map(function(rr){ return blockItem(g[rr]||[], c, limit); });
+    // 카드 형식: 사회자 위 줄의 “기도 A / B” = 시작 기도 / 마치는 기도
+    if(!items.some(function(it){ return /시작\s*기도/.test(it.title); })){
+      for(var pr=r-1; pr>=Math.max(0,r-3); pr--){
+        var line=(g[pr]||[]).slice(c, limit+1).map(cstr).join(' '), pm2=/기\s*도\s*[:：]?\s*([가-힣][가-힣\s]{0,8}?)\s*[\/|ㅣ]+\s*([가-힣][가-힣\s]{0,8})/.exec(line);
+        if(pm2){ var o1=cleanName(pm2[1]), o2=cleanName(pm2[2]);
+          if(o1) items.splice(1,0,{title:'시작 기도', name:o1, asst:''});
+          if(o2 && !items.some(function(it){ return /마치는\s*기도/.test(it.title); })) items.push({title:'마치는 기도', name:o2, asst:'', tail:true});
+          break; }
+      }
+    }
+    colBlocks.push({m:dt?dt[0]:null, d:dt?dt[1]:null, y:dt&&dt[2]?dt[2]:null, items:items, col:c, r0:r, rows:tRows, limit:limit});
   }
   // 날짜를 못 읽은 주(사진 인식 등)는 앞뒤 주에서 7일씩 계산
   var shift=function(m,d,days){ var t=new Date(Date.UTC(2000,m-1,d+days)); return [t.getUTCMonth()+1, t.getUTCDate()]; };
@@ -1458,7 +1478,42 @@ function parseGrid(g){
     if(pr && pr.m) v=shift(pr.m,pr.d,7); else if(nx && nx.m) v=shift(nx.m,nx.d,-7);
     if(v){ b.m=v[0]; b.d=v[1]; b.guessDate=true; } });
   colBlocks.forEach(function(b){ out.push(b); }); }
+  attachOrphans(g, out, titleCols, rows);
   return out;
+}
+// 한 줄 → {파트 이름, 담당, 보조}. 파트 이름 칸에 이름까지 붙어 읽힌 경우(“… (30분) 홍길동(김철수)”)도 나눔
+function blockItem(row, c, limit){
+  var title=normTitle(row[c]), nm=rowNames(row,c,limit);
+  if(!nm.name){ var mm=/^(.*\(\s*\d+\s*분\s*\))\s*(.+)$/.exec(title); if(mm){ var n2=rowNames([mm[2]],-1,0); if(n2.name){ title=mm[1]; nm=n2; } } }
+  return {title:title, name:nm.name, asst:nm.asst};
+}
+// 카드 형식의 넓은 칸(다섯째 주): 오른쪽 절반(야외 봉사~회중 성서 연구)을 같은 높이의 왼쪽 주에 붙임
+function attachOrphans(g, blocks, titleCols, rows){
+  if(!blocks.length) return;
+  var used={}; blocks.forEach(function(b){ (b.rows||[]).forEach(function(r){ used[b.col+':'+r]=1; }); });
+  titleCols.forEach(function(c){
+    var grp=null, groups=[];
+    for(var r=0;r<rows;r++){
+      var t=normTitle((g[r]||[])[c]);
+      if(!t){ continue; }
+      if(isChairTitle(t) || used[c+':'+r] || parseDateCell(t)){ grp=null; continue; }
+      if(SEC_BAR.test(t) || /^노래\s*\d/.test(t) || !/[가-힣].*[가-힣]/.test(t)) continue;
+      if(!/\(\s*\d+\s*분|회중\s*성서\s*연구/.test(t)){ continue; }
+      if(!grp){ grp={c:c, r0:r, rows:[]}; groups.push(grp); }
+      grp.rows.push(r);
+      if(/회중\s*성서\s*연구|봉사\s*강연/.test(t)) grp=null;
+    }
+    groups.forEach(function(gp){
+      var best=null; blocks.forEach(function(b){ if(b.col===c || b.r0==null) return; var d=Math.abs(b.r0-gp.r0);
+        var lastR=(b.rows||[]).slice(-1)[0]; if(lastR!=null && gp.r0>lastR+2) return;            // 그 주가 이미 끝난 아래쪽이면 아님
+        if(d<=8 && (!best || d<best.d)) best={b:b, d:d}; });
+      if(!best) return;
+      var nextT=titleCols.filter(function(x){ return x>c; })[0], limit=nextT!=null?nextT-2:Math.min((g[0]||[]).length+8,c+8);
+      if(limit<c+1) limit=c+1;
+      var add=gp.rows.map(function(r){ return blockItem(g[r]||[], c, Math.max(limit, c+8)); }), its=best.b.items, tail=its.length && its[its.length-1].tail ? its.pop() : null;
+      best.b.items=its.concat(add); if(tail) best.b.items.push(tail);
+    });
+  });
 }
 function s2Known(t){ var n=splitTitle(t).name.replace(/^\d+\s*[.)]\s*/,''); return /^연설/.test(n) || S2_PRESETS.some(function(x){ return x[0]===n; }); }
 function isNameLike(n){ return /^[가-힣]{2,5}$/.test(n); }
@@ -1541,7 +1596,8 @@ function importPreview(grid, year0){
   var opMode=openModeOf(weeks); weeks.forEach(function(w){ delete w._op; });
   var monN=weeks.filter(function(w){ return new Date(w.date+'T00:00:00Z').getUTCDay()===1; }).length;
   var dateMode=weeks.length?(monN>=weeks.length*0.6?'monday':'meeting'):null;
-  return {weeks:weeks, unknown:Object.keys(unknown), total:total, matched:matched, fuzzy:fuzzy, yearWhy:yearWhy, opMode:opMode, dateMode:dateMode, undated:undated};
+  var mt=ui.imp&&ui.imp.meta; if(mt){ if(mt.opMode) opMode=mt.opMode; if(mt.dateMode) dateMode=mt.dateMode; }
+  return {weeks:weeks, unknown:Object.keys(unknown), total:total, matched:matched, fuzzy:fuzzy, yearWhy:yearWhy, opMode:opMode, dateMode:dateMode, undated:undated, exact:!!mt};
 }
 // 옛날 임명표에 나온 이름과, 그 사람이 했던 파트로 구분을 추측
 function inferRoster(grid){
@@ -1562,14 +1618,18 @@ function inferRoster(grid){
   order.forEach(function(n){ if(!grp[n]) grp[n]='sis'; });
   var ord={}; Sx.GROUPS.forEach(function(g,i){ ord[g.key]=i; });
   var haveN={}; livePeople().forEach(function(q){ haveN[q.name.replace(/\s+/g,'')]=1; });
-  var list=order.map(function(n){ return {name:n, group:grp[n], have:!!haveN[n]}; }).sort(function(a,b){ return (ord[a.group]-ord[b.group]) || a.name.localeCompare(b.name,'ko'); });
+  var list=order.filter(isNameLike).map(function(n){ return {name:n, group:grp[n], have:!!haveN[n]}; }).sort(function(a,b){ return (ord[a.group]-ord[b.group]) || a.name.localeCompare(b.name,'ko'); });
   var wks=raw.map(function(x){ return buildImportedWeek('2000-01-01', x.items, {}); }).filter(Boolean);
   // 날짜 방식: 표의 날짜가 대부분 월요일이면 “월요일”, 아니면 “모임 요일”
   var dated=raw.filter(function(x){ return x.m; }), dateMode=null;
   if(dated.length){ var dy=detectYear(grid, dated), mon=0;
     dated.forEach(function(x){ var y=x.y||dy.yearFor(x); if(new Date(Date.UTC(y,x.m-1,x.d)).getUTCDay()===1) mon++; });
     dateMode=mon>=dated.length*0.6?'monday':'meeting'; }
-  return {weeks:raw.length, list:list, opMode:openModeOf(wks), dateMode:dateMode};
+  var mt=ui.imp&&ui.imp.meta;   // 이 앱에서 만든 파일이면 구분·날짜·시작 기도 방식을 그대로
+  if(mt){ list.forEach(function(r){ var gk=mt.groups&&mt.groups[r.name]; if(gk && Sx.GROUP[gk]) r.group=gk; });
+    list.sort(function(a,b){ return (ord[a.group]-ord[b.group]) || a.name.localeCompare(b.name,'ko'); });
+    if(mt.dateMode) dateMode=mt.dateMode; }
+  return {weeks:raw.length, list:list, opMode:(mt&&mt.opMode)||openModeOf(wks), dateMode:dateMode, exact:!!mt};
 }
 // 모든 주를 그 주 월요일이 속한 달로 옮김 (예전 데이터 정리용)
 function regroupMonths(){
@@ -1690,6 +1750,7 @@ async function readPdf(f){
   await loadLib('pdfjsLib','https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
   window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   var pdf=await window.pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise, grid=[], pages=[];
+  try{ var md=await pdf.getMetadata(), em=readEmbed(md&&md.info&&md.info.Subject); if(em) return {grid:em.grid, meta:em}; }catch(e){}
   for(var n=1;n<=pdf.numPages;n++){
     var pg=await pdf.getPage(n), vp=pg.getViewport({scale:1}), tc=await pg.getTextContent();
     var items=tc.items.filter(function(i){ return i.str && i.str.trim(); }).map(function(i){ var x=i.transform[4], y=vp.height-i.transform[5], h=Math.abs(i.transform[3])||i.height||10;
@@ -1712,6 +1773,7 @@ async function readImportFile(f){
     return {grid:grid};
   }
   if(/\.pdf$/i.test(f.name) || f.type==='application/pdf') return await readPdf(f);
+  if(/\.png$/i.test(f.name) || f.type==='image/png'){ var emP=pngText(await f.arrayBuffer()); if(emP) return {grid:emP.grid, meta:emP}; }
   if(/^image\//.test(f.type) || /\.(png|jpe?g|webp|heic|gif|bmp)$/i.test(f.name)) return {grid:await ocrCanvas([await fileToCanvas(f)]), ocr:true};
   var txt=await f.text(); return {grid:/\.csv$/i.test(f.name)?parseCSV(txt):parseTSV(txt)};
 }
@@ -1723,8 +1785,8 @@ async function readSheetLink(url){
   throw new Error('private');
 }
 // 읽은 결과를 글 칸에 넣고 바로 미리 보기
-function impLoaded(grid, ocr){
-  ui.imp.busy=null; ui.imp.grid=grid; ui.imp.text=gridToTSV(grid); ui.imp.ocr=!!ocr;
+function impLoaded(grid, ocr, meta){
+  ui.imp.busy=null; ui.imp.grid=grid; ui.imp.text=gridToTSV(grid); ui.imp.ocr=!!ocr; ui.imp.meta=meta||null; ui.imp.metaText=meta?ui.imp.text:null;
   if(ui.imp.mode==='start') ui.imp.roster=inferRoster(grid); else ui.imp.preview=importPreview(grid, ui.imp.year);
   render();
 }
@@ -1740,6 +1802,7 @@ function renderImport(){
   h+='<p class="note" style="margin:0">엑셀·구글 시트·PDF·사진 어떤 것이든 돼요. 두 달이 옆으로 붙은 표도 괜찮아요.</p>';
   h+='<div class="frow"><input type="url" id="impLink" placeholder="구글 시트 링크 붙여 넣기 (링크가 있는 모든 사용자 보기로 공유된 시트)" style="flex:1" value="'+esc(I.link||'')+'"><button class="btn" data-act="impLink">링크로 불러오기</button></div>';
   if(I.busy) h+='<div class="callout"><span id="impBusy">'+esc(I.busy)+'</span></div>';
+  if(I.meta) h+='<div class="callout"><span>✅ 이 앱에서 저장한 파일이라 <b>글자 인식 없이 이름·구분까지 그대로</b> 읽었어요.</span></div>';
   if(I.ocr && I.text) h+='<div class="callout warn"><span>사진·스캔본에서 글자를 읽었어요. 한글 이름이 틀리게 읽혔을 수 있으니 <b>아래 칸에서 틀린 이름을 고친 뒤 “미리 보기”를 다시 눌러 주세요.</b> 칸 사이는 탭으로 나뉘어 있어요.</span></div>';
   h+='<textarea id="impText" class="copy" style="height:170px" placeholder="엑셀·구글 시트에서 복사한 표를 여기에 붙여 넣거나, 위에서 파일(엑셀·CSV·PDF·사진)을 고르세요">'+esc(I.text||'')+'</textarea>';
   var RS=I.roster;
@@ -1748,7 +1811,7 @@ function renderImport(){
     else {
       var cg={}; RS.list.forEach(function(r){ cg[r.group]=(cg[r.group]||0)+1; });
       h+='<div class="callout" style="flex-direction:column;align-items:flex-start"><b>'+RS.weeks+'주 기록에서 '+RS.list.length+'명을 찾았어요</b><span>'+Sx.GROUPS.map(function(g){ return g.label+' '+(cg[g.key]||0); }).join(' · ')+
-        ' (했던 파트로 추측했어요. 다음 화면에서 고칠 수 있어요)</span>'+(RS.dateMode?'<span>날짜: 이 임명표는 <b>'+(RS.dateMode==='monday'?'그 주 월요일':'모임 요일')+'</b> 날짜로 적었어요. 우리 회중 날짜 표시도 이렇게 맞춰요.</span>':'')+(RS.list.filter(function(r){ return r.have; }).length?'<span>이미 명단에 있는 '+RS.list.filter(function(r){ return r.have; }).length+'명은 빼고 넣어요.</span>':'')+'</div>';
+        (RS.exact?' (원래 명단의 구분 그대로예요)':' (했던 파트로 추측했어요. 다음 화면에서 고칠 수 있어요)')+'</span>'+(RS.dateMode?'<span>날짜: 이 임명표는 <b>'+(RS.dateMode==='monday'?'그 주 월요일':'모임 요일')+'</b> 날짜로 적었어요. 우리 회중 날짜 표시도 이렇게 맞춰요.</span>':'')+(RS.list.filter(function(r){ return r.have; }).length?'<span>이미 명단에 있는 '+RS.list.filter(function(r){ return r.have; }).length+'명은 빼고 넣어요.</span>':'')+'</div>';
       h+='<div class="hist">'+RS.list.map(function(r){ return '<span>'+esc(r.name)+' · '+esc(Sx.GROUP[r.group].label)+'</span>'; }).join('')+'</div>';
     }
   }
@@ -2122,6 +2185,46 @@ function pdfPages(){
   monthKeys().forEach(function(k){ var pr=pairOf(k); if(pr[0]<pairOf(ui.month)[0]) return; var id=pr.join(); if(!seen[id]){ seen[id]=1; pages.push(pr); } });
   return pages;
 }
+/* 내보낸 PDF·이미지 안에 계획표 원본을 넣어 둠 → 나중에 “옛날 임명표”로 다시 넣으면 글자 인식 없이 그대로 읽힘 */
+function embedData(keys){
+  var g=[], groups={}, map=pm();
+  var who=function(id){ var n=nameOf(id); var p=map[id]; if(p&&n) groups[n.replace(/\s+/g,'')]=Sx.groupOf(p); return n; };
+  keys.forEach(function(k){ var M=D.months[k]; if(!M) return; M.weeks.forEach(function(w){ if(w.skip) return;
+    w.parts.forEach(function(p){
+      if(p.kind==='chair'){ g.push([dayKey(w.date),'사회',who(p.main)]); g.push(['','시작 기도', p.openPrayer?who(p.openPrayer):(D.settings.openPrayer==='separate'?'':who(p.main))]); return; }
+      if(p.kind==='prayer'){ g.push(['','마치는 기도',who(p.main)]); return; }
+      g.push(['',p.title, p.kind==='manual'?(p.text||''):who(p.main), Sx.slotRole(p,'asst')?who(p.asst):'']);
+    });
+    g.push([]);
+  }); });
+  var json=JSON.stringify({v:1, grid:g, groups:groups, opMode:D.settings.openPrayer||null, dateMode:D.settings.dateMode||'monday'});
+  return 'MWS1:'+btoa(unescape(encodeURIComponent(json)));
+}
+function readEmbed(s){
+  if(!s || String(s).indexOf('MWS1:')!==0) return null;
+  try{ var o=JSON.parse(decodeURIComponent(escape(atob(String(s).slice(5))))); return o&&Array.isArray(o.grid)?o:null; }catch(e){ return null; }
+}
+var CRC_T=null;
+function crc32(b){
+  if(!CRC_T){ CRC_T=[]; for(var n=0;n<256;n++){ var c=n; for(var k=0;k<8;k++) c=c&1?0xEDB88320^(c>>>1):c>>>1; CRC_T[n]=c>>>0; } }
+  var x=0xFFFFFFFF; for(var i=0;i<b.length;i++) x=CRC_T[(x^b[i])&255]^(x>>>8); return (x^0xFFFFFFFF)>>>0;
+}
+// PNG 끝(IEND) 앞에 글 조각(tEXt) 하나를 끼워 넣음
+async function pngWithText(blob, text){
+  var a=new Uint8Array(await blob.arrayBuffer()), enc=new TextEncoder(), data=enc.encode('mwsched\0'+text), type=enc.encode('tEXt');
+  var ch=new Uint8Array(12+data.length), dv=new DataView(ch.buffer), ci=new Uint8Array(4+data.length);
+  dv.setUint32(0,data.length); ch.set(type,4); ch.set(data,8); ci.set(type,0); ci.set(data,4); dv.setUint32(8+data.length, crc32(ci));
+  var at=a.length-12, out=new Uint8Array(a.length+ch.length); out.set(a.subarray(0,at),0); out.set(ch,at); out.set(a.subarray(at),at+ch.length);
+  return new Blob([out],{type:'image/png'});
+}
+function pngText(buf){
+  var a=new Uint8Array(buf), dv=new DataView(a.buffer,a.byteOffset,a.byteLength), p=8;
+  if(a.length<8 || a[1]!==0x50 || a[2]!==0x4E) return null;
+  while(p+8<=a.length){ var len=dv.getUint32(p), t=String.fromCharCode(a[p+4],a[p+5],a[p+6],a[p+7]);
+    if(t==='tEXt'){ var str=new TextDecoder('latin1').decode(a.subarray(p+8,p+8+len)); if(str.indexOf('mwsched\0')===0) return readEmbed(str.slice(8)); }
+    if(t==='IEND') break; p+=12+len; }
+  return null;
+}
 function exportName(keys,ext){ return '임명표-'+(D.settings.cong?D.settings.cong+'-':'')+keys.join('_')+'.'+ext; }
 async function sheetCanvas(keys){
   await loadLib('html2canvas','https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
@@ -2139,10 +2242,12 @@ async function makeFile(kind){
     if(kind==='png'){
       var cv=await sheetCanvas(keys);
       blob=await new Promise(function(r){ cv.toBlob(r,'image/png'); });
+      try{ blob=await pngWithText(blob, embedData(keys)); }catch(e){}
     } else {
       await loadLib('jspdf','https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
       var pdf=new window.jspdf.jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
-      var pages=pdfPages(); if(isCard()) pages=[].concat.apply([],pages).map(function(k){ return [k]; });
+      var pages=pdfPages();
+      try{ pdf.setProperties({subject:embedData([].concat.apply([],pages)), creator:'meeting-schedule'}); }catch(e){} if(isCard()) pages=[].concat.apply([],pages).map(function(k){ return [k]; });
       keys=[pages[0][0], pages[pages.length-1].slice(-1)[0]].filter(function(v,i,a){return a.indexOf(v)===i;});
       for(var pi=0; pi<pages.length; pi++){
         var pc=await sheetCanvas(pages[pi]);
@@ -2274,6 +2379,7 @@ document.addEventListener('click', function(ev){
     case 'impPreview':
       ui.imp.addLive=!!(document.getElementById('impAddLive')||{}).checked; ui.imp.keepFormer=!!(document.getElementById('impKeepFormer')||{}).checked;
       ui.imp.text=document.getElementById('impText').value; ui.imp.year=yearVal();
+      if(ui.imp.meta && ui.imp.text!==ui.imp.metaText) ui.imp.meta=null;
       var gridP=ui.imp.text.trim()?parseTSV(ui.imp.text):ui.imp.grid;
       if(!gridP){ toast('표를 붙여 넣거나 파일을 골라 주세요'); return; }
       ui.imp.grid=gridP;
@@ -2574,7 +2680,7 @@ function filterCands(){
 document.addEventListener('change', function(ev){
   var el=ev.target; if(el.id!=='impFile' || !el.files || !el.files[0] || !ui.imp) return;
   var f=el.files[0]; ui.imp.year=yearVal(); ui.imp.preview=null; ui.imp.roster=null;
-  readImportFile(f).then(function(res){ impLoaded(res.grid, res.ocr); })
+  readImportFile(f).then(function(res){ impLoaded(res.grid, res.ocr, res.meta); })
     .catch(function(){ ui.imp.busy=null; render(); toast('파일을 읽지 못했어요. 인터넷 연결을 확인하거나 표를 복사해 붙여 넣어 보세요'); });
 });
 document.addEventListener('paste', function(ev){
