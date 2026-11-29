@@ -838,6 +838,7 @@ async function load(){
     w.parts.forEach(function(p){ if(Sx.isNeedsPart(p) && p.main && !(p.lock&&p.lock.main)){ p.main=null; dirty=true; } }); }); });
   var keys=monthKeys();
   ui.month = keys[keys.length-1] || null;
+  loadUndo();
   render();
   initCaps(dirty);
   loadPrograms();
@@ -880,7 +881,7 @@ async function fsOpen(){
     var nd=JSON.parse(await (await h.getFile()).text());
     if(!nd || !Array.isArray(nd.people) || typeof nd.months!=='object') throw new Error('bad');
     var perm='prompt'; try{ perm=await h.requestPermission({mode:'readwrite'}); }catch(e){}
-    D=nd; D.settings=D.settings||{weekday:2}; regroupMonths(); ui.month=monthKeys().slice(-1)[0]||null; ui.tab='plan'; ui.draft=null;
+    clearUndo(); D=nd; D.settings=D.settings||{weekday:2}; regroupMonths(); ui.month=monthKeys().slice(-1)[0]||null; ui.tab='plan'; ui.draft=null;
     FS.handle=h; FS.name=h.name; FS.state=perm==='granted'?'on':'need'; await idbSet(h);
     changed(); render(); toast(h.name+' 파일을 불러왔어요'+(FS.state==='on'?'. 앞으로 이 파일에 자동 저장돼요':''));
   }catch(e){ if(!(e&&e.name==='AbortError')) toast('이 파일은 임명표 파일이 아니에요'); }
@@ -1259,12 +1260,25 @@ function renderAsk(){
     '<footer><span class="spacer"></span><button class="btn" data-act="closeAsk">취소</button></footer></div></div>';
 }
 /* 되돌리기: 계획표를 바꾸기 직전 상태를 남겨 둠 (이 창을 닫으면 사라짐) */
+var UNDO_KEY='cl-mw-undo-v1';
+// 되돌리기 기록도 이 브라우저에 저장 → 새로고침하거나 다시 열어도 남음 (자리가 모자라면 오래된 것부터 지움)
+function saveUndo(){
+  try{ if(!ui.undo || !ui.undo.length){ localStorage.removeItem(UNDO_KEY); return; } }catch(e){ return; }
+  while(ui.undo.length){ try{ localStorage.setItem(UNDO_KEY, JSON.stringify(ui.undo)); return; }catch(e){ ui.undo.shift(); } }
+  try{ localStorage.removeItem(UNDO_KEY); }catch(e){}
+}
+function loadUndo(){
+  try{ var u=JSON.parse(localStorage.getItem(UNDO_KEY)||'null');
+    ui.undo=Array.isArray(u)?u.filter(function(x){ return x && typeof x.months==='string' && x.label; }).slice(-20):[]; }catch(e){ ui.undo=[]; }
+}
+function clearUndo(){ ui.undo=[]; saveUndo(); }
 function pushUndo(label){
-  ui.undo=ui.undo||[]; ui.undo.push({label:label, months:JSON.stringify(D.months), month:ui.month});
+  ui.undo=ui.undo||[]; ui.undo.push({label:label, months:JSON.stringify(D.months), month:ui.month, at:Date.now()});
   if(ui.undo.length>20) ui.undo.shift();
+  saveUndo();
 }
 function doUndo(){
-  var u=ui.undo&&ui.undo.pop(); if(!u){ toast('되돌릴 것이 없어요'); return; }
+  var u=ui.undo&&ui.undo.pop(); saveUndo(); if(!u){ toast('되돌릴 것이 없어요'); return; }
   D.months=JSON.parse(u.months); ui.month=D.months[u.month]?u.month:monthKeys().slice(-1)[0]||null; ui.picker=null; ui.reflow=null;
   changed(); render(); toast('되돌렸어요 · '+u.label+' 전으로');
 }
@@ -2822,7 +2836,7 @@ document.addEventListener('click', function(ev){
       var pw=window.open('','_blank'); if(!pw){ toast('팝업이 막혀 있어요. “인쇄용 파일 저장”을 쓰세요'); return; }
       pw.document.write(printHtml(pairP)); pw.document.close(); pw.focus(); setTimeout(function(){ pw.print(); },400); return;
     case 'reset': ui.confirm='reset'; break;
-    case 'resetYes': D=blank(); ui.confirm=null; ui.month=null; ui.tab='people'; ui.draft=null; changed(); break;
+    case 'resetYes': clearUndo(); D=blank(); ui.confirm=null; ui.month=null; ui.tab='people'; ui.draft=null; changed(); break;
     case 'prole': i=+el.dataset.i; var rs=D.people[i].roles=D.people[i].roles||[]; var at=rs.indexOf(el.dataset.v); if(at>=0) rs.splice(at,1); else rs.push(el.dataset.v); changed(); break;
     case 'rf': ui.roleFilter=el.dataset.v||null; break;
     case 'addPerson':
@@ -2910,7 +2924,7 @@ document.addEventListener('change', function(ev){
     case 'restore':
       var f=el.files&&el.files[0]; if(!f) return;
       f.text().then(function(txt){ try{ var nd=JSON.parse(txt); if(!nd||!Array.isArray(nd.people)||typeof nd.months!=='object') throw 0;
-        D=nd; D.settings=D.settings||{weekday:2}; regroupMonths(); ui.month=monthKeys().slice(-1)[0]||null; ui.tab='plan'; changed(); render(); toast('백업을 불러왔어요'); }catch(e){ toast('이 파일은 임명표 백업이 아니에요'); } });
+        clearUndo(); D=nd; D.settings=D.settings||{weekday:2}; regroupMonths(); ui.month=monthKeys().slice(-1)[0]||null; ui.tab='plan'; changed(); render(); toast('백업을 불러왔어요'); }catch(e){ toast('이 파일은 임명표 백업이 아니에요'); } });
       return;
     default: return;
   }
