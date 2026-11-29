@@ -355,12 +355,13 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
     { key: 'living', label: '생활 파트', male: true },
     { key: 'cbs', label: '성서 연구 사회', male: true },
     { key: 'cbsReader', label: '성서 연구 낭독', male: true },
-    { key: 'prayer', label: '기도', male: true }
+    { key: 'openPrayer', label: '시작 기도', male: true },
+    { key: 'prayer', label: '마치는 기도', male: true }
   ];
   var ROLE = {};
   ROLES.forEach(function (r) { ROLE[r.key] = r; });
   // 학생 과제·보조자·학생 연설은 같은 순번으로 돌림
-  var FAMILY = { student: 'school', assistant: 'school', studentTalk: 'school' };
+  var FAMILY = { student: 'school', assistant: 'school', studentTalk: 'school', openPrayer: 'prayer' };   // 시작·마치는 기도는 같은 순번
   function fam(r) { return FAMILY[r] || r; }
   // 학생 과제 종류 (예: 대화 시작하기, 관심이 자라도록 돕기) — 번호와 시간은 빼고
   function ptypeOf(p) { return String((p && p.title) || '').replace(/^\d+\s*[.)]\s*/, '').replace(/\s*\(\s*\d+\s*분\s*\)\s*$/, '').trim(); }
@@ -381,8 +382,8 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
 
   // 구분별 기본 자격 (사람마다 나중에 고칠 수 있음)
   var GROUPS = [
-    { key: 'elder', label: '장로', gender: 'M', roles: ['chair', 'talk', 'gems', 'living', 'cbs', 'cbsReader', 'prayer'] },
-    { key: 'ms', label: '봉사의 종', gender: 'M', roles: ['talk', 'gems', 'reading', 'living', 'cbsReader', 'prayer', 'student', 'assistant', 'studentTalk'] },
+    { key: 'elder', label: '장로', gender: 'M', roles: ['chair', 'talk', 'gems', 'living', 'cbs', 'cbsReader', 'openPrayer', 'prayer'] },
+    { key: 'ms', label: '봉사의 종', gender: 'M', roles: ['talk', 'gems', 'reading', 'living', 'cbsReader', 'openPrayer', 'prayer', 'student', 'assistant', 'studentTalk'] },
     { key: 'bro', label: '전도인', gender: 'M', roles: ['reading', 'student', 'assistant', 'studentTalk'] },
     { key: 'sis', label: '자매', gender: 'F', roles: ['student', 'assistant'] }
   ];
@@ -485,7 +486,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
     if (slot === 'main') return k.main || null;
     if (slot === 'asst') return part.noAsst ? null : (k.asst || null);
     // 시작 기도: 비워 두면 사회자가 함. 직접 고른 경우만 따로 기록
-    if (slot === 'openPrayer') return part.kind === 'chair' ? 'prayer' : null;
+    if (slot === 'openPrayer') return part.kind === 'chair' ? 'openPrayer' : null;
     return null;
   }
 
@@ -756,7 +757,13 @@ function md(d){ var p=d.split('-'); return (+p[1])+'/'+(+p[2]); }
 function mlabel(k){ var p=k.split('-'); return p[0]+'년 '+(+p[1])+'월'; }
 function monthKeys(){ return Object.keys(D.months).sort(); }
 function today(){ var t=new Date(); return t.getFullYear()+'-'+('0'+(t.getMonth()+1)).slice(-2)+'-'+('0'+t.getDate()).slice(-2); }
-function blank(){ return { version:1, savedAt:null, settings:{weekday:2,title:'그리스도인 생활과 봉사 계획표',cong:''}, people:[], months:{} }; }
+// 예전 “기도” 한 칸 → 시작 기도 · 마치는 기도 두 칸 (기도가 체크돼 있던 사람은 둘 다 체크)
+function migrateRoles(d){
+  if(!d || !d.settings || d.settings.rolesV>=2) return false;
+  (d.people||[]).forEach(function(p){ var r=p.roles||[]; if(r.indexOf('prayer')>=0 && r.indexOf('openPrayer')<0) r.push('openPrayer'); });
+  d.settings.rolesV=2; return true;
+}
+function blank(){ return { version:1, savedAt:null, settings:{weekday:2,title:'그리스도인 생활과 봉사 계획표',cong:'',rolesV:2}, people:[], months:{} }; }
 function toast(msg){ var t=document.createElement('div'); t.className='toast'; t.textContent=msg; document.body.appendChild(t); setTimeout(function(){t.remove()},2200); }
 function weeksAgo(d, ref){ var n=Math.round(Sx.daysBetween(d, ref)/7); return n<=0?'이번 주':n+'주 전'; }
 
@@ -833,6 +840,7 @@ async function load(){
   if(local && (!remote || (local.savedAt||'') > (remote.savedAt||''))){ D=local; dirty=!!remote; }
   else D=remote||blank();
   D.settings=D.settings||{weekday:2}; D.people=D.people||[]; D.months=D.months||{};
+  if(migrateRoles(D)) dirty=true;
   var regrouped=regroupMonths(); if(regrouped) dirty=true;
   var tdy0=today(); Object.keys(D.months).forEach(function(k){ D.months[k].weeks.forEach(function(w){ if(w.date<tdy0 || w.imported) return;
     w.parts.forEach(function(p){ if(Sx.isNeedsPart(p) && p.main && !(p.lock&&p.lock.main)){ p.main=null; dirty=true; } }); }); });
@@ -845,7 +853,7 @@ async function load(){
   fsInit();
 }
 async function initCaps(dirty){
-  if(!window.claude || !window.claude.use){ save.mode='local'; setStatus(); return; }
+  if(!window.claude || !window.claude.use){ save.mode='local'; setStatus(); if(dirty) changed(); return; }
   try{ save.art = await window.claude.use('artifact'); }catch(e){ save.art=null; }
   try{ save.dl = await window.claude.use('downloads'); }catch(e){ save.dl=null; }
   save.mode = save.art ? 'artifact' : 'local';
@@ -881,7 +889,7 @@ async function fsOpen(){
     var nd=JSON.parse(await (await h.getFile()).text());
     if(!nd || !Array.isArray(nd.people) || typeof nd.months!=='object') throw new Error('bad');
     var perm='prompt'; try{ perm=await h.requestPermission({mode:'readwrite'}); }catch(e){}
-    clearUndo(); D=nd; D.settings=D.settings||{weekday:2}; regroupMonths(); ui.month=monthKeys().slice(-1)[0]||null; ui.tab='plan'; ui.draft=null;
+    clearUndo(); D=nd; D.settings=D.settings||{weekday:2}; migrateRoles(D); regroupMonths(); ui.month=monthKeys().slice(-1)[0]||null; ui.tab='plan'; ui.draft=null;
     FS.handle=h; FS.name=h.name; FS.state=perm==='granted'?'on':'need'; await idbSet(h);
     changed(); render(); toast(h.name+' 파일을 불러왔어요'+(FS.state==='on'?'. 앞으로 이 파일에 자동 저장돼요':''));
   }catch(e){ if(!(e&&e.name==='AbortError')) toast('이 파일은 임명표 파일이 아니에요'); }
@@ -1377,7 +1385,7 @@ function renderStudentGrid(keys){
 
 /* 통계 · 주별 표 (세로: 날짜, 가로: 파트) */
 var SCHOOL={student:1,assistant:1,studentTalk:1};
-var STAT_COLS=[{key:'chair',label:'사회',role:'chair'},{key:'openPrayer',label:'시작 기도',role:'prayer'},{key:'talk',label:'연설',role:'talk'},{key:'gems',label:'보물',role:'gems'},
+var STAT_COLS=[{key:'chair',label:'사회',role:'chair'},{key:'openPrayer',label:'시작 기도',role:'openPrayer'},{key:'talk',label:'연설',role:'talk'},{key:'gems',label:'보물',role:'gems'},
   {key:'reading',label:'낭독',role:'reading'},{key:'student',label:'실연',role:'student'},{key:'assistant',label:'보조',role:'assistant'},{key:'studentTalk',label:'학생 연설',role:'studentTalk'},
   {key:'living',label:'생활',role:'living'},{key:'cbs',label:'연구 사회',role:'cbs'},{key:'cbsReader',label:'연구 낭독',role:'cbsReader'},{key:'closePrayer',label:'마치는 기도',role:'prayer'}];
 // 한 칸이 통계의 어느 열에 들어가는지 (사회자가 시작 기도도 하면 시작 기도 열에도 넣되 imp로 표시)
@@ -1409,7 +1417,7 @@ function renderStatGrid(keys){
 }
 
 /* 통계 */
-var ROLE_SHORT={chair:'사회',talk:'연설',gems:'보물',reading:'낭독',student:'실연',assistant:'보조',studentTalk:'학생 연설',living:'생활',cbs:'연구 사회',cbsReader:'연구 낭독',prayer:'기도'};
+var ROLE_SHORT={chair:'사회',talk:'연설',gems:'보물',reading:'낭독',student:'실연',assistant:'보조',studentTalk:'학생 연설',living:'생활',cbs:'연구 사회',cbsReader:'연구 낭독',openPrayer:'시작 기도',prayer:'마치는 기도'};
 function statKeys(){
   var keys=monthKeys(), st=ui.stat; if(!keys.length) return [];
   if(st.preset==='custom' && st.from && st.to) return keys.filter(function(k){return k>=st.from&&k<=st.to});
@@ -1751,7 +1759,7 @@ function inferRoster(grid){
   });
   var grp={};
   order.forEach(function(n){ var r=info[n].roles;
-    grp[n]=(r.chair||r.cbs)?'elder':(r.talk||r.gems||r.living||r.prayer||r.cbsReader)?'ms':(r.reading||r.studentTalk)?'bro':null; });
+    grp[n]=(r.chair||r.cbs)?'elder':(r.talk||r.gems||r.living||r.prayer||r.openPrayer||r.cbsReader)?'ms':(r.reading||r.studentTalk)?'bro':null; });
   // 학생 과제만 한 사람: 짝이 형제면 전도인, 아니면 자매
   for(var k=0;k<4;k++) order.forEach(function(n){ if(grp[n]) return; if(info[n].partners.some(function(m){ return grp[m] && grp[m]!=='sis'; })) grp[n]='bro'; });
   order.forEach(function(n){ if(!grp[n]) grp[n]='sis'; });
@@ -2924,7 +2932,7 @@ document.addEventListener('change', function(ev){
     case 'restore':
       var f=el.files&&el.files[0]; if(!f) return;
       f.text().then(function(txt){ try{ var nd=JSON.parse(txt); if(!nd||!Array.isArray(nd.people)||typeof nd.months!=='object') throw 0;
-        clearUndo(); D=nd; D.settings=D.settings||{weekday:2}; regroupMonths(); ui.month=monthKeys().slice(-1)[0]||null; ui.tab='plan'; changed(); render(); toast('백업을 불러왔어요'); }catch(e){ toast('이 파일은 임명표 백업이 아니에요'); } });
+        clearUndo(); D=nd; D.settings=D.settings||{weekday:2}; migrateRoles(D); regroupMonths(); ui.month=monthKeys().slice(-1)[0]||null; ui.tab='plan'; changed(); render(); toast('백업을 불러왔어요'); }catch(e){ toast('이 파일은 임명표 백업이 아니에요'); } });
       return;
     default: return;
   }
