@@ -742,6 +742,164 @@ var LS_KEY = 'cl-mw-schedule-draft-v1';
 var D = null;              // 전체 데이터
 var ui = { stat:{preset:'3',from:null,to:null,group:'',sort:'total',dir:-1,open:null,zeroOpen:false}, tab:'plan', month:null, edit:false, picker:null, roleFilter:null, confirm:null, showAll:false, exportText:null };
 var save = { mode:'none', state:'ok', timer:null, art:null, dl:null };
+
+/* ---------- 클라우드 (Firebase): 회중 계정으로 컴퓨터·아이패드·폰에서 같은 계획표 ---------- */
+// 관리자가 Firebase 웹 앱 설정을 넣으면 켜짐. 없으면 지금처럼 이 기기에만 저장
+var FB_CONFIG = null;
+var FB_VER = '10.12.2';
+var CLOUD = { user:null, state:'off', timer:null, pushed:{}, unsub:[], busy:null, err:null, auth:null, db:null };
+var CLOUD_FLAG='cl-mw-cloud-on', CLOUD_PENDING='cl-mw-cloud-pending';
+function cloudOn(){ return !!FB_CONFIG; }
+function deviceId(){ try{ var d=localStorage.getItem('cl-mw-device'); if(!d){ d=Math.random().toString(36).slice(2,10); localStorage.setItem('cl-mw-device',d); } return d; }catch(e){ return CLOUD.dev||(CLOUD.dev='t'+Math.random().toString(36).slice(2,8)); } }
+function loadScript(url){ return new Promise(function(res,rej){ var sc=document.createElement('script'); sc.src=url; sc.onload=res; sc.onerror=function(){ rej(new Error('load')); }; document.head.appendChild(sc); }); }
+async function cloudReady(){
+  if(CLOUD.auth) return;
+  if(!(window.firebase && window.firebase.firestore && window.firebase.auth)){
+    var b='https://www.gstatic.com/firebasejs/'+FB_VER+'/';
+    await loadScript(b+'firebase-app-compat.js'); await loadScript(b+'firebase-auth-compat.js'); await loadScript(b+'firebase-firestore-compat.js');
+  }
+  if(!window.firebase.apps.length) window.firebase.initializeApp(FB_CONFIG);
+  CLOUD.auth=window.firebase.auth(); CLOUD.db=window.firebase.firestore();
+  try{ await CLOUD.db.enablePersistence({synchronizeTabs:true}); }catch(e){}   // 인터넷이 끊겨도 기기에 두었다가 나중에 올림
+  CLOUD.auth.onAuthStateChanged(function(u){ if(u && (!CLOUD.user || CLOUD.user.uid!==u.uid)) cloudStart(u); else if(!u && CLOUD.user) cloudStopped(); });
+}
+async function cloudInit(){
+  if(!cloudOn()) return;
+  var was=false; try{ was=!!localStorage.getItem(CLOUD_FLAG); }catch(e){}
+  if(!was) return;                         // 로그인한 적이 있는 기기만 바로 연결
+  CLOUD.state='loading'; setStatus();
+  try{ await cloudReady(); }catch(e){ CLOUD.state='off'; setStatus(); }
+}
+function cloudRoot(){ return CLOUD.db.collection('congs').doc(CLOUD.user.uid); }
+function plain(x){ return JSON.parse(JSON.stringify(x==null?null:x)); }
+function cloudDocs(){
+  var docs={ root:{ settings:plain(D.settings), people:plain(D.people) } };
+  Object.keys(D.months).forEach(function(k){ var M=D.months[k]; docs['m:'+k]={ weeks:plain(M.weeks), ready:!!M.ready, history:!!M.history }; });
+  return docs;
+}
+function hasLocalData(){ return livePeople().length>0 || monthKeys().length>0; }
+async function cloudStart(user){
+  CLOUD.user=user; CLOUD.state='loading'; CLOUD.err=null; setStatus();
+  try{ localStorage.setItem(CLOUD_FLAG,'1'); }catch(e){}
+  try{
+    var root=cloudRoot(), snap=await root.get(), ms=await root.collection('months').get();
+    var pending=null; try{ pending=localStorage.getItem(CLOUD_PENDING); }catch(e){}
+    if(!snap.exists || (pending===user.uid && hasLocalData())){
+      // 클라우드가 비었거나, 이 기기에서 아직 못 올린 변경이 있으면 이 기기 내용을 올림
+      if(hasLocalData()){ CLOUD.pushed={}; await cloudPush(true); toast(snap.exists?'이 기기에서 고친 내용을 클라우드에 올렸어요':'이 기기의 명단과 계획표를 클라우드에 올렸어요'); }
+    } else {
+      // 클라우드 내용을 받아 씀 (이 기기 원래 내용은 따로 남겨 둠)
+      if(hasLocalData()){ try{ localStorage.setItem('cl-mw-before-cloud', JSON.stringify(D)); }catch(e){} }
+      var r=snap.data(), months={}; CLOUD.pushed={};
+      ms.forEach(function(d){ var v=d.data(); months[d.id]={weeks:v.weeks||[], ready:!!v.ready, history:!!v.history}; });
+      D={ version:1, savedAt:r.updatedAt||null, settings:r.settings||{weekday:2}, people:r.people||[], months:months };
+      Object.keys(cloudDocs()).forEach(function(k){ CLOUD.pushed[k]=JSON.stringify(cloudDocs()[k]); });
+      try{ localStorage.setItem(LS_KEY, JSON.stringify(D)); }catch(e){}
+      clearUndo(); ui.month=monthKeys().slice(-1)[0]||null; ui.draft=null;
+      if(livePeople().length && ui.tab==='settings') ui.tab='plan';
+      toast('클라우드에서 '+(D.settings.cong?D.settings.cong+' 회중 ':'')+'명단과 계획표를 불러왔어요');
+    }
+    cloudListen(); CLOUD.state='ok';
+  }catch(e){ CLOUD.state='err'; CLOUD.err=cloudMsg(e); }
+  render();
+}
+// 다른 기기에서 바뀐 내용을 바로 받음
+function cloudListen(){
+  cloudUnlisten(); var me=deviceId(), root=cloudRoot();
+  CLOUD.unsub.push(root.onSnapshot(function(s){
+    if(!s.exists || (s.metadata && s.metadata.hasPendingWrites)) return; var v=s.data(); if(v.by===me) return;
+    var doc={settings:v.settings||{}, people:v.people||[]}, h=JSON.stringify(doc); if(CLOUD.pushed.root===h) return;
+    CLOUD.pushed.root=h; D.settings=doc.settings; D.people=doc.people; cloudApplied();
+  }, function(){}));
+  CLOUD.unsub.push(root.collection('months').onSnapshot(function(qs){
+    if(qs.metadata && qs.metadata.hasPendingWrites) return; var n=0;
+    qs.docChanges().forEach(function(ch){ var id=ch.doc.id, key='m:'+id, v=ch.doc.data();
+      if(ch.type==='removed'){ if(D.months[id] && v.by!==me){ delete D.months[id]; delete CLOUD.pushed[key]; n++; } return; }
+      if(v.by===me) return;
+      var M={weeks:v.weeks||[], ready:!!v.ready, history:!!v.history}, h=JSON.stringify(M); if(CLOUD.pushed[key]===h) return;
+      CLOUD.pushed[key]=h; D.months[id]=M; n++; });
+    if(n) cloudApplied();
+  }, function(){}));
+}
+function cloudUnlisten(){ CLOUD.unsub.forEach(function(f){ try{ f(); }catch(e){} }); CLOUD.unsub=[]; }
+function cloudApplied(){
+  try{ localStorage.setItem(LS_KEY, JSON.stringify(D)); }catch(e){}
+  if(ui.month && !D.months[ui.month]) ui.month=monthKeys().slice(-1)[0]||null;
+  if(!ui.picker && ui.wed==null) render(); else setStatus();
+  toast('다른 기기에서 바뀐 내용을 불러왔어요');
+}
+function cloudSchedule(){
+  if(!CLOUD.user) return;
+  try{ localStorage.setItem(CLOUD_PENDING, CLOUD.user.uid); }catch(e){}
+  CLOUD.state='dirty'; clearTimeout(CLOUD.timer); CLOUD.timer=setTimeout(function(){ cloudPush(); }, 1200);
+}
+// 바뀐 문서만 올림 (명단·설정 하나, 달마다 하나)
+async function cloudPush(force){
+  if(!CLOUD.user) return;
+  var docs=cloudDocs(), root=cloudRoot(), batch=CLOUD.db.batch(), now=new Date().toISOString(), me=deviceId(), n=0, sent={};
+  Object.keys(docs).forEach(function(k){ var h=JSON.stringify(docs[k]); if(!force && CLOUD.pushed[k]===h) return; sent[k]=h; n++;
+    var data=Object.assign({}, docs[k], {by:me, updatedAt:now});
+    if(k==='root') batch.set(root, data); else batch.set(root.collection('months').doc(k.slice(2)), data); });
+  Object.keys(CLOUD.pushed).forEach(function(k){ if(k!=='root' && !docs[k]){ batch.delete(root.collection('months').doc(k.slice(2))); sent[k]=null; n++; } });
+  if(!n){ CLOUD.state='ok'; setStatus(); try{ localStorage.removeItem(CLOUD_PENDING); }catch(e){} return; }
+  CLOUD.state='saving'; setStatus();
+  try{ await batch.commit();
+    Object.keys(sent).forEach(function(k){ if(sent[k]==null) delete CLOUD.pushed[k]; else CLOUD.pushed[k]=sent[k]; });
+    CLOUD.state='ok'; CLOUD.err=null; try{ localStorage.removeItem(CLOUD_PENDING); }catch(e){}
+  }catch(e){ CLOUD.state='err'; CLOUD.err=cloudMsg(e); }
+  setStatus();
+}
+// 바로 끊기 (클라우드 데이터는 그대로 두고 이 기기만 로그아웃) — 처음부터 다시 할 때 클라우드가 지워지지 않게
+function cloudDetach(){ clearTimeout(CLOUD.timer); cloudUnlisten(); var a=CLOUD.auth; CLOUD.user=null; CLOUD.state='off'; CLOUD.pushed={};
+  try{ localStorage.removeItem(CLOUD_FLAG); localStorage.removeItem(CLOUD_PENDING); }catch(e){} if(a){ try{ a.signOut(); }catch(e){} } }
+function cloudStopped(){ cloudUnlisten(); CLOUD.user=null; CLOUD.state='off'; try{ localStorage.removeItem(CLOUD_FLAG); }catch(e){} render(); }
+function cloudMsg(e){
+  var c=(e&&e.code)||'';
+  var m={ 'auth/invalid-email':'이메일 모양이 맞지 않아요', 'auth/user-not-found':'이메일 또는 비밀번호가 맞지 않아요', 'auth/wrong-password':'이메일 또는 비밀번호가 맞지 않아요',
+    'auth/invalid-credential':'이메일 또는 비밀번호가 맞지 않아요', 'auth/invalid-login-credentials':'이메일 또는 비밀번호가 맞지 않아요', 'auth/email-already-in-use':'이미 있는 계정이에요. 로그인을 눌러 주세요',
+    'auth/weak-password':'비밀번호는 6자 이상이어야 해요', 'auth/network-request-failed':'인터넷 연결을 확인해 주세요', 'auth/too-many-requests':'잠시 뒤에 다시 해 주세요',
+    'permission-denied':'이 계정으로는 볼 수 없는 데이터예요', 'unavailable':'인터넷 연결을 확인해 주세요' };
+  return m[c] || ('잘 안 됐어요'+(c?' ('+c+')':''));
+}
+async function cloudAuth(kind){
+  var em=((document.getElementById('cloudEmail')||{}).value||'').trim(), pw=(document.getElementById('cloudPw')||{}).value||'';
+  if(!em){ toast('회중 계정 이메일을 적어 주세요'); return; }
+  if(kind!=='reset' && !pw){ toast('비밀번호를 적어 주세요'); return; }
+  ui.cloudEmail=em; CLOUD.busy=kind; CLOUD.err=null; render();
+  try{
+    await cloudReady();
+    if(kind==='reset'){ await CLOUD.auth.sendPasswordResetEmail(em); CLOUD.busy=null; render(); toast(em+' 으로 비밀번호 재설정 메일을 보냈어요'); return; }
+    if(kind==='create') await CLOUD.auth.createUserWithEmailAndPassword(em,pw); else await CLOUD.auth.signInWithEmailAndPassword(em,pw);
+    CLOUD.busy=null;
+  }catch(e){ CLOUD.busy=null; CLOUD.err=cloudMsg(e); render(); }
+}
+async function cloudLogout(){
+  if(!CLOUD.auth) return; clearTimeout(CLOUD.timer);
+  if(CLOUD.state==='dirty' || CLOUD.state==='saving'){ try{ await cloudPush(); }catch(e){} }
+  try{ await CLOUD.auth.signOut(); }catch(e){}
+  cloudStopped(); toast('로그아웃했어요. 이 기기에는 마지막 내용이 그대로 남아 있어요');
+}
+function renderCloud(where){
+  var h='<div class="panel"><h2>여러 기기에서 같이 쓰기</h2>';
+  if(!cloudOn()) return h+'<p class="note">회중 계정으로 컴퓨터·아이패드·폰에서 같은 계획표를 쓰는 기능이에요. 아직 서버를 연결하는 중이라 곧 켜져요.</p></div>';
+  if(CLOUD.user){
+    var stx={ok:'저장됨',dirty:'곧 저장',saving:'저장 중…',loading:'불러오는 중…',err:'저장 실패'}[CLOUD.state]||'';
+    return h+'<p><b>'+esc(CLOUD.user.email||'')+'</b> 계정으로 로그인됨 · '+esc(stx)+'</p><p class="note">이 회중의 명단과 계획표가 클라우드에 저장돼요. 다른 기기에서 같은 계정으로 로그인하면 같은 계획표가 보이고, 한쪽에서 고치면 다른 쪽에도 바로 바뀌어요.</p>'+
+      (CLOUD.err?'<div class="callout warn"><span>'+esc(CLOUD.err)+'</span><button class="btn" data-act="cloudRetry">다시 저장</button></div>':'')+
+      '<div class="bar"><button class="btn" data-act="cloudLogout">로그아웃</button></div></div>';
+  }
+  var bz=CLOUD.busy?' disabled':'';
+  h+='<p>회중마다 <b>계정 하나</b>(이메일 · 비밀번호)를 만들어 계획표 담당자들이 같이 쓰세요. 같은 계정으로 로그인한 컴퓨터·아이패드·폰에서 같은 계획표가 보여요.</p>';
+  if(where==='welcome') h+='<p class="note">이미 다른 기기에서 쓰던 회중 계정이 있으면 로그인하세요. 명단과 계획표를 바로 불러와요.</p>';
+  h+='<div class="field"><label for="cloudEmail">이메일</label><input type="email" id="cloudEmail" autocomplete="username" value="'+esc(ui.cloudEmail||'')+'" placeholder="예: seoul.cong@gmail.com" style="flex:1"></div>'+
+    '<div class="field"><label for="cloudPw">비밀번호</label><input type="password" id="cloudPw" autocomplete="current-password" placeholder="6자 이상" style="flex:1"></div>';
+  if(CLOUD.err) h+='<div class="callout warn"><span>'+esc(CLOUD.err)+'</span></div>';
+  h+='<div class="bar"><button class="btn primary" data-act="cloudLogin"'+bz+'>'+(CLOUD.busy==='login'?'로그인 중…':'로그인')+'</button>'+
+    '<button class="btn" data-act="cloudCreate"'+bz+'>'+(CLOUD.busy==='create'?'만드는 중…':'새 회중 계정 만들기')+'</button>'+
+    '<button class="btn" data-act="cloudReset"'+bz+'>비밀번호 잊음</button></div>';
+  h+='<p class="note">새 계정을 만들면 지금 이 기기의 명단과 계획표가 그 계정에 올라가요. 회중 성원 이름이 구글(Firebase) 서버에 저장돼요.</p>';
+  return h+'</div>';
+}
 var WD = ['일','월','화','수','목','금','토'];
 var STANDALONE = !(window.claude && window.claude.use);
 var SECNAME = {1:'성경에 담긴 보물',2:'야외 봉사에 힘쓰십시오',3:'그리스도인 생활'};
@@ -843,6 +1001,7 @@ async function load(){
   initCaps(dirty);
   loadPrograms();
   fsInit();
+  cloudInit();
 }
 async function initCaps(dirty){
   if(!window.claude || !window.claude.use){ save.mode='local'; setStatus(); return; }
@@ -902,6 +1061,7 @@ function fsTime(){ if(!FS.last) return ''; var t=FS.last; return ' '+t.getHours(
 
 function changed(){
   D.savedAt = new Date().toISOString();
+  cloudSchedule();
   var lsFail=false;
   try{ localStorage.setItem(LS_KEY, JSON.stringify(D)); }catch(e){ lsFail=true; }
   if(save.mode!=='artifact'){ save.state='local'; fsSchedule(); setStatus(); if(lsFail && FS.state!=='on') toast('이 브라우저는 저장을 막고 있어요. 백업 파일을 꼭 저장하세요'); return; }
@@ -927,6 +1087,11 @@ async function flush(){
 }
 function setStatus(){
   var el=document.getElementById('status'); if(!el) return;
+  if(CLOUD.user || CLOUD.state==='loading'){
+    var cs={ok:['ok','☁ 클라우드에 저장됨'],dirty:['dirty','☁ 곧 저장'],saving:['dirty','☁ 저장 중…'],loading:['dirty','☁ 불러오는 중…'],err:['err','☁ 저장 실패']}[CLOUD.state]||['ok','☁ 클라우드'];
+    el.className='status '+cs[0]; el.innerHTML='<i></i>'+esc(cs[1])+(CLOUD.state==='err'?' <button class="btn" data-act="cloudRetry" style="padding:2px 8px">다시 저장</button>':'');
+    el.title=CLOUD.user?(CLOUD.user.email||''):''; return;
+  }
   var m={ok:['ok','저장됨'],dirty:['dirty','변경됨 · 곧 저장'],saving:['dirty','저장 중…'],err:['err','저장 실패 · 다시 시도해 주세요'],
     conflict:['err','다른 곳에서 먼저 저장됨 · 새로 불러오는 중'],local:['dirty','이 브라우저에만 저장됨']};
   var s = save.mode==='local' ? (STANDALONE?(FS.state==='on'?['ok','파일에 자동 저장됨'+fsTime()]:FS.state==='need'?['dirty','파일 자동 저장 멈춤']:['ok','이 컴퓨터에 저장됨']):m.local) : (m[save.state]||m.ok);
@@ -2028,6 +2193,7 @@ function renderWelcome(){
   h+='<div class="field"><label for="wWd">모임 요일</label><select id="wWd" data-act="wwd">'+WD.map(function(d,i){return '<option value="'+i+'"'+(i===(ui.wwd!=null?ui.wwd:2)?' selected':'')+'>'+d+'요일</option>'}).join('')+'</select></div></div>';
   if(false) h+='<div class="callout"><span>옛날 임명표에서 <b>'+ui.pendingImport.weeks+'주 기록</b>을 읽었어요. 아래 명단의 구분(“추측” 표시)이 맞는지 확인하고 <b>명단 만들고 시작하기</b>를 누르면 기록도 함께 들어가요.</span><button class="btn" data-act="impCancel">취소</button></div>';
   else h+='<div class="callout"><span>예전에 쓰던 임명표(엑셀·구글 시트)가 있으면 이름을 하나하나 칠 필요 없어요.</span><button class="btn primary" data-act="impStartOpen">옛날 임명표에서 이름 가져오기</button></div>';
+  if(cloudOn()) h+='<details class="cloudwel"'+(CLOUD.err||CLOUD.busy||ui.cloudEmail?' open':'')+'><summary><b>이미 회중 계정이 있어요 · 로그인</b></summary>'+renderCloud('welcome')+'</details>';
   h+=renderAddForm('welcome','명단 넣기 · 이름을 적고 구분을 누르세요');
   h+='<div class="bar"><span class="note">이미 쓰던 파일이 있나요?</span>'+(FS.ok?'<button class="btn" data-act="fsOpen">자동 저장 파일 열기</button>':'')+'<label class="btn" for="restoreFile">백업 파일 불러오기</label><input type="file" id="restoreFile" accept=".json,application/json" data-act="restore" hidden></div></div>';
   return h;
@@ -2141,7 +2307,7 @@ function renderPeople(){
 }
 
 function renderSettings(){
-  var h='<div class="panel"><h2>기본 설정</h2>';
+  var h=renderCloud('settings')+'<div class="panel"><h2>기본 설정</h2>';
   h+='<div class="field"><label for="setCong">회중 이름</label><input type="text" id="setCong" data-act="setCong" value="'+esc(D.settings.cong||'')+'" style="flex:1"></div>';
   h+='<div class="field"><label for="setTitle">계획표 제목</label><input type="text" id="setTitle" data-act="setTitle" value="'+esc(D.settings.title||'')+'" style="flex:1"></div>';
   h+='<div class="field"><label class="opcb"><input type="checkbox" id="setDateCb" data-act="dateCb"'+(D.settings.dateMode==='meeting'?' checked':'')+'> 날짜를 <b>모임 요일</b> 날짜로 표시</label><span class="note">끄면 그 주의 월요일 날짜(예: 11/30), 켜면 실제 모임 날짜(예: 화요일 12/1)로 계획표·카톡 글·PDF·통계에 나와요.</span></div>';
@@ -2700,6 +2866,11 @@ document.addEventListener('click', function(ev){
       var nb2=nextSel&&document.querySelector(nextSel); if(nb2) nb2.click(); return;
     case 'closeAsk': ui.ask=null; break;
     case 'undo': doUndo(); return;
+    case 'cloudLogin': cloudAuth('login'); return;
+    case 'cloudCreate': cloudAuth('create'); return;
+    case 'cloudReset': cloudAuth('reset'); return;
+    case 'cloudLogout': cloudLogout(); return;
+    case 'cloudRetry': CLOUD.err=null; cloudPush(); return;
     case 'slipOpen': var tS=today(), wsS=M.weeks, iS=0; for(var q=0;q<wsS.length;q++){ if(meetingDay(wsS[q])>=tS && slipsFor(wsS[q]).length){ iS=q; break; } } ui.slip={w:iS}; break;
     case 'closeSlip': ui.slip=null; break;
     case 'slipOne': saveSlips('one','week',+el.dataset.i); return;
@@ -2836,7 +3007,7 @@ document.addEventListener('click', function(ev){
       var pw=window.open('','_blank'); if(!pw){ toast('팝업이 막혀 있어요. “인쇄용 파일 저장”을 쓰세요'); return; }
       pw.document.write(printHtml(pairP)); pw.document.close(); pw.focus(); setTimeout(function(){ pw.print(); },400); return;
     case 'reset': ui.confirm='reset'; break;
-    case 'resetYes': clearUndo(); D=blank(); ui.confirm=null; ui.month=null; ui.tab='people'; ui.draft=null; changed(); break;
+    case 'resetYes': if(CLOUD.user){ cloudDetach(); } clearUndo(); D=blank(); ui.confirm=null; ui.month=null; ui.tab='people'; ui.draft=null; changed(); break;
     case 'prole': i=+el.dataset.i; var rs=D.people[i].roles=D.people[i].roles||[]; var at=rs.indexOf(el.dataset.v); if(at>=0) rs.splice(at,1); else rs.push(el.dataset.v); changed(); break;
     case 'rf': ui.roleFilter=el.dataset.v||null; break;
     case 'addPerson':
@@ -3003,6 +3174,7 @@ document.addEventListener('keydown', function(ev){
   if(ev.key==='Escape' && ui.reflow){ ui.reflow=null; render(); return; }
   if(ev.key==='Escape' && ui.slip){ ui.slip=null; render(); return; }
   if(ev.key==='Escape' && (ui.picker||ui.exportText!=null||ui.wed!=null||ui.modal||ui.imp||ui.avoidFor)){ ui.avoidFor=null; ui.picker=null; ui.exportText=null; ui.wed=null; ui.modal=null; ui.imp=null; render(); }
+  if(ev.key==='Enter' && ev.target.id==='cloudPw'){ var lb=document.querySelector('[data-act="cloudLogin"]'); if(lb) lb.click(); return; }
   if(ev.key==='Enter' && ev.target.id==='newName'){ var b=document.querySelector('[data-act="addPerson"][data-g="M"]'); if(b) b.click(); }
   if(ev.key==='Enter' && ev.target.id==='manualName'){ var s=document.querySelector('[data-act="manualSave"]'); if(s) s.click(); }
 });
