@@ -362,6 +362,8 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
   // 학생 과제·보조자·학생 연설은 같은 순번으로 돌림
   var FAMILY = { student: 'school', assistant: 'school', studentTalk: 'school' };
   function fam(r) { return FAMILY[r] || r; }
+  // 학생 과제 종류 (예: 대화 시작하기, 관심이 자라도록 돕기) — 번호와 시간은 빼고
+  function ptypeOf(p) { return String((p && p.title) || '').replace(/^\d+\s*[.)]\s*/, '').replace(/\s*\(\s*\d+\s*분\s*\)\s*$/, '').trim(); }
 
   // 파트 종류: sec 0=시작, 1=보물, 2=봉사, 3=생활, 4=마침
   var KINDS = {
@@ -500,7 +502,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
             var role = slotRole(p, slot);
             if (!role || !p[slot]) return;
             if (skipFn && skipFn(w, p, slot)) return;
-            ev.push({ pid: p[slot], role: role, date: w.date, partId: p.id, slot: slot });
+            ev.push({ pid: p[slot], role: role, date: w.date, partId: p.id, slot: slot, ptype: ptypeOf(p) });
           });
         });
       });
@@ -552,9 +554,9 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
   }
 
   // 한 사람에 대한 점수와 근거 계산
-  function stats(pid, role, date, events) {
+  function stats(pid, role, date, events, ptype) {
     var dRole = Infinity, dAny = Infinity, recent = 0, lastRole = null, lastAny = null, nextRole = null, roleCount = 0;
-    var exactYear = 0, load = 0, lastPair = null, lastPairDate = null;   // 1년 안 같은 역할 횟수, 반년 안 전체 횟수, 마지막 실연/보조
+    var exactYear = 0, load = 0, lastPair = null, lastPairDate = null, lastPairType = null, typeYear = 0;   // 1년 안 같은 역할 횟수, 반년 안 전체 횟수, 마지막 실연/보조
     for (var i = 0; i < events.length; i++) {
       var e = events[i];
       if (e.pid !== pid || e.date === date) continue;
@@ -564,7 +566,8 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
       if (ad <= 28) recent++;
       if (ad <= 182) load++;
       if (e.role === role && ad <= 365) exactYear++;
-      if (diff > 0 && (e.role === 'student' || e.role === 'assistant') && (!lastPairDate || e.date > lastPairDate)) { lastPairDate = e.date; lastPair = e.role; }
+      if (diff > 0 && (e.role === 'student' || e.role === 'assistant') && (!lastPairDate || e.date > lastPairDate)) { lastPairDate = e.date; lastPair = e.role; lastPairType = e.ptype || null; }
+      if (ptype && (e.role === 'student' || e.role === 'assistant') && e.ptype === ptype && ad <= 365) typeYear++;
       if (diff > 0 && (!lastAny || e.date > lastAny)) lastAny = e.date;
       if (fam(e.role) === fam(role)) {
         roleCount++;
@@ -581,7 +584,9 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
     var alt = 0;
     if ((role === 'student' || role === 'assistant') && lastPair) alt = lastPair === role ? -30 : 30;
     score += alt;
-    return { score: score, alt: alt, lastPair: lastPair, exactYear: exactYear, load: load, dRole: dRole, dAny: dAny, recent: recent, lastRole: lastRole, lastAny: lastAny, nextRole: nextRole, roleCount: roleCount };
+    // 과제 종류도 골고루: 1년 동안 같은 종류를 많이 했거나, 바로 지난번과 같은 종류면 뒤로
+    if (ptype && (role === 'student' || role === 'assistant')) score -= 8 * typeYear + (lastPairType === ptype ? 25 : 0);
+    return { score: score, alt: alt, lastPair: lastPair, lastPairType: lastPairType, typeYear: typeYear, exactYear: exactYear, load: load, dRole: dRole, dAny: dAny, recent: recent, lastRole: lastRole, lastAny: lastAny, nextRole: nextRole, roleCount: roleCount };
   }
 
   // 후보 순위 (자동 배정과 선택 창이 같은 기준을 씀)
@@ -610,7 +615,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
       var bad = (slot === 'main' || slot === 'asst') && other && avoids(p, pm[other]);
       if (bad && !opts.all) return;
       if (bad) ok = false;
-      var st = stats(p.id, role, week.date, events);
+      var st = stats(p.id, role, week.date, events, (role === 'student' || role === 'assistant') ? ptypeOf(part) : null);
       st.person = p;
       st.avoid = bad;
       st.eligible = ok;
@@ -669,7 +674,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
             if (slot === 'main' && KINDS[p.kind].sameGender && p.asst && !(p.lock && p.lock.asst)) {
               var pmA = personMap(data); if (pmA[p.asst] && genderOf(pmA[p.asst]) !== genderOf(pick.person)) p.asst = null;
             }
-            events.push({ pid: pick.person.id, role: role, date: w.date, partId: p.id, slot: slot });
+            events.push({ pid: pick.person.id, role: role, date: w.date, partId: p.id, slot: slot, ptype: ptypeOf(p) });
             filled++;
           } else empty++;
         });
@@ -1212,7 +1217,7 @@ function renderPicker(){
     if(c.nextRole) meta.push('다음 '+wd(c.nextRole)+' 예정');
     meta.push(c.lastAny?'최근 배정 '+weeksAgo(c.lastAny,w.date):'최근 배정 없음');
     if(c.recent) meta.push('앞뒤 4주 '+c.recent+'회');
-    if(c.lastPair && (pk.s==='main'||pk.s==='asst') && p.kind==='demo') meta.push('지난번 '+(c.lastPair==='student'?'실연':'보조'));
+    if(c.lastPair && (pk.s==='main'||pk.s==='asst') && p.kind==='demo') meta.push('지난번 '+(c.lastPair==='student'?'실연':'보조')+(c.lastPairType?' · '+c.lastPairType:''));
     h+='<button class="cand'+(p[pk.s]===c.person.id?' cur':'')+(c.busy||!c.eligible?' dim':'')+(c.eligible?'':' inel')+'" data-act="choose" data-id="'+c.person.id+'" data-name="'+esc(c.person.name)+'"'+(!c.eligible&&!ui.showAll?' hidden':'')+'><span class="n">'+esc(c.person.name)+
       '</span><span>'+tags+'</span><span class="m">'+esc(meta.join(' · '))+'</span></button>';
   });
