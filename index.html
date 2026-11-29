@@ -714,8 +714,9 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
         if ((person.away || []).indexOf(week.date) >= 0) why.push('불참 날짜');
         if (ROLE[role] && ROLE[role].male && genderOf(person) !== 'M') why.push('형제만 하는 파트');
         else if ((person.roles || []).indexOf(role) < 0) why.push('자격 미체크');
-        if (slot === 'asst' && p.main && pm[p.main] && !pm[p.main].deleted && avoids(pm[p.main], person)) why.push('짝 금지');
-        if (slot === 'asst' && KINDS[p.kind].sameGender && p.main && pm[p.main] && !pm[p.main].deleted && genderOf(pm[p.main]) !== genderOf(person)) why.push('성별 다름');
+        var mateId = slot === 'asst' ? p.main : slot === 'main' && slotRole(p, 'asst') ? p.asst : null, mate = mateId && pm[mateId] && !pm[mateId].deleted ? pm[mateId] : null;   // 짝 (학생 ↔ 보조자)
+        if (mate && avoids(mate, person)) why.push('짝 금지');
+        if (mate && KINDS[p.kind].sameGender && genderOf(mate) !== genderOf(person)) why.push('성별 다름');
         if (events && SCHOOL_R[role] && person.schoolGap > 1 && schoolTooSoon(person, week.date, events)) why.push('학생 파트 ' + person.schoolGap + '주 간격 안 됨');
         if (events && person.minGap > 1 && events.some(function (e) { return e.pid === pid && e.date !== week.date && Math.abs(daysBetween(e.date, week.date)) < person.minGap * 7; })) why.push(person.minGap + '주 간격 안 됨');
         if (why.length) out[key] = why.join(' · ');
@@ -2774,7 +2775,7 @@ document.addEventListener('click', function(ev){
       var wC=M.weeks[ui.picker.w], lbC=slotLabel(wC,x,ui.picker.s)+' → '+(el.dataset.name||''); if(x[ui.picker.s]!==el.dataset.id) pushUndo(lbC); else wC=null;
       x[ui.picker.s]=el.dataset.id; x.lock=x.lock||{}; x.lock[ui.picker.s]=true;
       if(wC) askReflow(wC, lbC);
-      if(ui.picker.s==='main' && x.asst && Sx.KINDS[x.kind].sameGender){ var pmm=pm(); if(pmm[x.asst]&&pmm[x.main]&&pmm[x.asst].gender!==pmm[x.main].gender && !x.lock.asst) x.asst=null; }
+      // 성별이 다른 사람을 직접 넣어도 짝은 그대로 두고 주황색 경고로만 알려 줌
       ui.picker=null; changed(); break;
     case 'openDefault': x=M.weeks[ui.picker.w].parts[ui.picker.p]; x.openPrayer=null; ui.picker=null; changed(); toast('시작 기도를 사회자가 해요'); break;
     case 'clearSlot': x=M.weeks[ui.picker.w].parts[ui.picker.p]; var wX=M.weeks[ui.picker.w], lbX=slotLabel(wX,x,ui.picker.s)+' 비움'; pushUndo(lbX); askReflow(wX, lbX); x[ui.picker.s]=null; x.lock=x.lock||{}; x.lock[ui.picker.s]=true; ui.picker=null; changed(); break;
