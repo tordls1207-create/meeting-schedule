@@ -356,7 +356,8 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
     { key: 'cbs', label: '성서 연구 사회', male: true },
     { key: 'cbsReader', label: '성서 연구 낭독', male: true },
     { key: 'openPrayer', label: '시작 기도', male: true },
-    { key: 'prayer', label: '마치는 기도', male: true }
+    { key: 'prayer', label: '마치는 기도', male: true },
+    { key: 'mic', label: '마이크', male: true }
   ];
   var ROLE = {};
   ROLES.forEach(function (r) { ROLE[r.key] = r; });
@@ -377,6 +378,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
     living: { label: '생활 파트', sec: 3, main: 'living' },
     cbs: { label: '회중 성서 연구', sec: 3, main: 'cbs', asst: 'cbsReader' },
     prayer: { label: '마치는 기도', sec: 4, main: 'prayer' },
+    mic: { label: '마이크 (두 명)', sec: 0, main: 'mic', asst: 'mic' },
     manual: { label: '직접 입력 (방문 연사 등)', sec: null }
   };
 
@@ -653,10 +655,26 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
   }
 
   // 잠기지 않은 칸을 비우고 다시 채움
+  // 마이크 임명을 켜면 앞으로의 주마다 마이크 칸(두 명)을 사회 다음에 넣고, 끄면 뺌 (지난 주·가져온 기록은 그대로)
+  function syncMic(data, onlyKey) {
+    var on = !!(data.settings && data.settings.mic), n = 0, t0 = new Date(), today0 = t0.getFullYear() + '-' + ('0' + (t0.getMonth() + 1)).slice(-2) + '-' + ('0' + t0.getDate()).slice(-2);
+    Object.keys(data.months || {}).forEach(function (k) {
+      if (onlyKey && k !== onlyKey) return; var M = data.months[k]; if (M.history) return;
+      (M.weeks || []).forEach(function (w) {
+        if (w.imported || w.manualHist || w.date < today0) return;   // 지난 주는 그대로
+        var has = w.parts.some(function (p) { return p.kind === 'mic'; });
+        if (on && !has && !w.skip) { var at = 0; w.parts.forEach(function (p, i) { if (p.kind === 'chair') at = i + 1; }); w.parts.splice(at, 0, makePart('mic', '마이크')); n++; }
+        else if (!on && has) { w.parts = w.parts.filter(function (p) { return p.kind !== 'mic'; }); n++; }
+      });
+    });
+    return n;
+  }
+
   function autoAssign(data, monthKey, opts) {
     opts = opts || {};
     var month = data.months[monthKey];
     if (!month) return { filled: 0, empty: 0 };
+    syncMic(data, monthKey);
     var rng = mulberry32(opts.seed != null ? opts.seed : Date.now() % 2147483647);
     var FILL = data.settings && data.settings.openPrayer === 'separate' ? ['main', 'asst', 'openPrayer'] : ['main', 'asst'];
     month.weeks.forEach(function (w) {
@@ -730,7 +748,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
     ROLES: ROLES, ROLE: ROLE, KINDS: KINDS, GROUPS: GROUPS, GROUP: GROUP, groupOf: groupOf, parseRoster: parseRoster, DEFAULT_PARTS: DEFAULT_PARTS,
     uid: uid, makePart: makePart, defaultParts: defaultParts, makeMonth: makeMonth, meetingDates: meetingDates,
     slotRole: slotRole, collectEvents: collectEvents, rank: rank, stats: stats, autoAssign: autoAssign,
-    issues: issues, avoids: avoids, genderOf: genderOf, SCHOOL_R: SCHOOL_R, SLOTS: SLOTS, isNeedsPart: isNeedsPart, daysBetween: daysBetween, personMap: personMap, mulberry32: mulberry32
+    issues: issues, syncMic: syncMic, avoids: avoids, genderOf: genderOf, SCHOOL_R: SCHOOL_R, SLOTS: SLOTS, isNeedsPart: isNeedsPart, daysBetween: daysBetween, personMap: personMap, mulberry32: mulberry32
   };
 });
 
@@ -797,6 +815,7 @@ function applyProgram(w, pg){
   if(pg.co){ var c=take(isCoPart)||Sx.makePart('manual','봉사 강연 (30분)',3); c.title=joinTitle(pg.co[0],pg.co[1]||30); out.push(c); if(!w.note) w.note='순회 감독자 방문'; }
   else { var b=keep('cbs')||Sx.makePart('cbs','회중 성서 연구 (30분)'); b.title=joinTitle('회중 성서 연구', pg.cbs||30); out.push(b); }
   out.push(keep('prayer')||Sx.makePart('prayer','마치는 기도'));
+  var micP=keep('mic'); if(micP) out.splice(1,0,micP);
   w.parts=out; w.prog=mondayKey(w.date);
 }
 // 아직 교재를 반영하지 않은 앞으로의 주에 적용. 직접 고친 주와 확정한 달은 건드리지 않음
@@ -1019,6 +1038,8 @@ function renderPlan(){
   if(FS.ok && FS.state==='off' && ui.fsHint) h+=fsCallout();
   if(FS.ok && FS.state==='need') h+='<div class="callout warn"><span>파일 자동 저장이 멈춰 있어요 ('+esc(FS.name)+'). 브라우저를 다시 열면 한 번 허락이 필요해요.</span><button class="btn primary" data-act="fsResume">다시 켜기</button></div>';
   if(ui.undo && ui.undo.length) h+='<div class="undobar"><button class="btn" data-act="undo" title="Ctrl+Z / ⌘Z">↶ 되돌리기</button><span class="note">'+esc(ui.undo[ui.undo.length-1].label)+' 전으로'+(ui.undo.length>1?' · '+ui.undo.length+'번까지 되돌릴 수 있어요':'')+'</span></div>';
+  if(D.settings.mic && !livePeople().some(function(q){ return q.active!==false && (q.roles||[]).indexOf('mic')>=0; }))
+    h+='<div class="callout warn"><span>마이크를 맡을 사람이 아직 없어요. 명단 → 자세히의 “마이크” 칸에서 체크하거나, 한 번에 넣으세요.</span><button class="btn" data-act="micAll">전도인 · 봉사의 종 모두 마이크 체크</button></div>';
   // 보기: 편집 화면 / 저장·인쇄했을 때 모양 (기존 표 · 주별 카드)
   var pv=ui.planView||'edit';
   h+='<div class="viewseg"><span class="note">보기</span><span class="seg gseg" aria-label="계획표 보기">'+[['edit','편집'],['table','기존 표 형식'],['card','주별 카드 형식']].map(function(x){
@@ -1048,6 +1069,7 @@ function renderPlan(){
   h+='<div class="planfoot"><button class="addline" data-act="addWeek">＋ 이 달에 주 추가</button><span class="spacer"></span>';
   h+='<label class="opcb note"><input type="checkbox" id="planDateCb" data-act="dateCb"'+(D.settings.dateMode==='meeting'?' checked':'')+'> 날짜를 모임 요일로</label>';
   h+='<label class="opcb note"><input type="checkbox" id="planThemeCb" data-act="themeCb"'+(useThemes()?' checked':'')+'> 연설·토의 주제 제목 쓰기</label>';
+  h+='<label class="opcb note"><input type="checkbox" id="planMicCb" data-act="micCb"'+(D.settings.mic?' checked':'')+'> 마이크 임명 넣기</label>';
   h+='<label class="opcb note"><input type="checkbox" id="planOpenCb" data-act="openSepCb"'+(D.settings.openPrayer==='separate'?' checked':'')+'> 시작 기도 따로 배정</label>';
   if(M.history) h+='<span class="note">지난 기록 달이에요 · 이름을 눌러 직접 넣어요 (자동 배정은 안 해요)</span>';
   else h+='<button class="btn primary" data-act="auto">'+(st.filled?'자동 배정 다시 하기':'자동 배정하기')+'</button>';
@@ -1387,7 +1409,7 @@ function renderStudentGrid(keys){
 var SCHOOL={student:1,assistant:1,studentTalk:1};
 var STAT_COLS=[{key:'chair',label:'사회',role:'chair'},{key:'openPrayer',label:'시작 기도',role:'openPrayer'},{key:'talk',label:'연설',role:'talk'},{key:'gems',label:'보물',role:'gems'},
   {key:'reading',label:'낭독',role:'reading'},{key:'student',label:'실연',role:'student'},{key:'assistant',label:'보조',role:'assistant'},{key:'studentTalk',label:'학생 연설',role:'studentTalk'},
-  {key:'living',label:'생활',role:'living'},{key:'cbs',label:'연구 사회',role:'cbs'},{key:'cbsReader',label:'연구 낭독',role:'cbsReader'},{key:'closePrayer',label:'마치는 기도',role:'prayer'}];
+  {key:'living',label:'생활',role:'living'},{key:'cbs',label:'연구 사회',role:'cbs'},{key:'cbsReader',label:'연구 낭독',role:'cbsReader'},{key:'closePrayer',label:'마치는 기도',role:'prayer'},{key:'mic',label:'마이크',role:'mic'}];
 // 한 칸이 통계의 어느 열에 들어가는지 (사회자가 시작 기도도 하면 시작 기도 열에도 넣되 imp로 표시)
 function statKeysOf(p,s){
   var r=Sx.slotRole(p,s); if(!r || !p[s]) return [];
@@ -1417,7 +1439,7 @@ function renderStatGrid(keys){
 }
 
 /* 통계 */
-var ROLE_SHORT={chair:'사회',talk:'연설',gems:'보물',reading:'낭독',student:'실연',assistant:'보조',studentTalk:'학생 연설',living:'생활',cbs:'연구 사회',cbsReader:'연구 낭독',openPrayer:'시작 기도',prayer:'마치는 기도'};
+var ROLE_SHORT={chair:'사회',talk:'연설',gems:'보물',reading:'낭독',student:'실연',assistant:'보조',studentTalk:'학생 연설',living:'생활',cbs:'연구 사회',cbsReader:'연구 낭독',openPrayer:'시작 기도',prayer:'마치는 기도',mic:'마이크'};
 function statKeys(){
   var keys=monthKeys(), st=ui.stat; if(!keys.length) return [];
   if(st.preset==='custom' && st.from && st.to) return keys.filter(function(k){return k>=st.from&&k<=st.to});
@@ -1608,6 +1630,7 @@ function parseGrid(g){
         if(pm2){ var o1=cleanName(pm2[1]), o2=cleanName(pm2[2]);
           if(o1) items.splice(1,0,{title:'시작 기도', name:o1, asst:''});
           if(o2 && !items.some(function(it){ return /마치는\s*기도/.test(it.title); })) items.push({title:'마치는 기도', name:o2, asst:'', tail:true});
+          var mc=/마이크\s*[:：]?\s*([가-힣][가-힣\s]{0,6}?)\s*[,，/]\s*([가-힣][가-힣\s]{0,6})/.exec(line); if(mc){ var m1=cleanName(mc[1]), m2=cleanName(mc[2]); if(m1) items.splice(2,0,{title:'마이크', name:m1, asst:m2||''}); }
           break; }
       }
     }
@@ -1670,6 +1693,7 @@ function buildImportedWeek(date, items, nameId){
     var t=it.title.replace(/^\d+\s*[.)]\s*/,''), nm=id(it.name), as=id(it.asst), p;
     if(isChairTitle(t)){ chair=Sx.makePart('chair','사회'); chair.main=nm; chair.lock={main:true,asst:true}; parts.push(chair); return; }
     if(/시작\s*기도/.test(t)){ if(chair && nm){ if(nm!==chair.main){ chair.openPrayer=nm; opSeen='diff'; } else opSeen='same'; } return; }
+    if(/^마이크/.test(t)){ p=Sx.makePart('mic','마이크'); p.main=nm; p.asst=as; p.lock={main:true,asst:true}; parts.push(p); return; }
     if(/마치는\s*기도/.test(t)) p=Sx.makePart('prayer','마치는 기도');
     else if(/보\s*물/.test(t)) p=Sx.makePart('gems',t);
     else if(/낭\s*독/.test(t) && !/연구/.test(t)){ p=Sx.makePart('reading',t); sec=2; }
@@ -2154,6 +2178,7 @@ function renderSettings(){
   h+='<div class="field"><label for="setTitle">계획표 제목</label><input type="text" id="setTitle" data-act="setTitle" value="'+esc(D.settings.title||'')+'" style="flex:1"></div>';
   h+='<div class="field"><label class="opcb"><input type="checkbox" id="setDateCb" data-act="dateCb"'+(D.settings.dateMode==='meeting'?' checked':'')+'> 날짜를 <b>모임 요일</b> 날짜로 표시</label><span class="note">끄면 그 주의 월요일 날짜(예: 11/30), 켜면 실제 모임 날짜(예: 화요일 12/1)로 계획표·카톡 글·PDF·통계에 나와요.</span></div>';
   h+='<div class="field"><label class="opcb"><input type="checkbox" id="setThemeCb" data-act="themeCb"'+(useThemes()?' checked':'')+'> 연설·생활 파트에 교재의 <b>주제 제목</b> 쓰기</label><span class="note">끄면 “연설 (10분)”, “토의 (15분)”처럼 형식만 써요. 켜면 “우리가 두려움 없이 전파하는 이유 (10분)”처럼 써요.</span></div>';
+  h+='<div class="field"><label class="opcb"><input type="checkbox" id="setMicCb" data-act="micCb"'+(D.settings.mic?' checked':'')+'> 계획표에 <b>마이크 임명</b> 넣기</label><span class="note">켜면 주마다 마이크 두 명을 자동 배정해요. 맡을 사람은 명단 → 자세히의 “마이크” 칸에서 체크하세요.</span></div>';
   h+='<div class="field"><label class="opcb"><input type="checkbox" id="setOpenCb" data-act="openSepCb"'+(D.settings.openPrayer==='separate'?' checked':'')+'> 시작 기도를 사회자가 아닌 <b>다른 사람</b>이 함</label><span class="note">'+(D.settings.openPrayer?'체크하면 자동 배정이 시작 기도도 따로 정해요':'아직 정하지 않았어요. 자동 배정할 때 물어봐요')+'</span></div>';
   h+='<div class="field"><label for="setWd">모임 요일</label><select id="setWd" data-act="setWd">'+WD.map(function(d,i){return '<option value="'+i+'"'+(D.settings.weekday===i?' selected':'')+'>'+d+'요일</option>'}).join('')+'</select><span class="note">새 달을 추가할 때 이 요일 날짜로 주가 만들어져요.</span></div></div>';
   h+='<div class="panel"><h2>자동 배정 기준</h2><ul>'+
@@ -2282,7 +2307,7 @@ function cardPartTitle(p,pg){
 function cardBits(w){
   var o={pg:progFor(w),chair:null,prayer:null,cbs:null,s1:[],s2:[],s3:[]};
   w.parts.forEach(function(p){
-    if(p.kind==='chair') o.chair=p; else if(p.kind==='prayer') o.prayer=p;
+    if(p.kind==='chair') o.chair=p; else if(p.kind==='prayer') o.prayer=p; else if(p.kind==='mic') o.mic=p;
     else if(p.kind==='cbs'||isCoPart(p)) o.cbs=p;
     else o['s'+(p.sec>=1&&p.sec<=3?p.sec:3)].push(p);
   });
@@ -2295,7 +2320,8 @@ function cardHead(w,o,wide){
 function cardTop(w,o){
   var c=o.chair, op=c?(c.openPrayer?nameOf(c.openPrayer):(D.settings.openPrayer==='separate'?'':nameOf(c.main))):'', cp=o.prayer?nameOf(o.prayer.main):'';
   var songs=o.pg&&o.pg.songs&&o.pg.songs.length?'노래 '+o.pg.songs.join(' / '):'';
-  var h='<div class="sp">'+esc(songs)+((op||cp)?'<i>기도 '+esc(op||'　')+' / '+esc(cp||'　')+'</i>':'')+'</div>';
+  var micN=o.mic?[nameOf(o.mic.main),nameOf(o.mic.asst)].filter(Boolean):[];
+  var h='<div class="sp">'+esc(songs)+((op||cp)?'<i>기도 '+esc(op||'　')+' / '+esc(cp||'　')+(micN.length?' (마이크:'+esc(micN.join(', '))+')':'')+'</i>':'')+'</div>';
   if(c) h+=cardRow('생활과 봉사 집회 사회자', nameOf(c.main));
   h+='<div class="bar b1">성경에 담긴 보물</div><div class="s1">'+o.s1.map(function(p){ return cardRow(cardPartTitle(p,o.pg), cardWho(p)); }).join('')+'</div>';
   return h;
@@ -2708,6 +2734,9 @@ document.addEventListener('click', function(ev){
       var nb2=nextSel&&document.querySelector(nextSel); if(nb2) nb2.click(); return;
     case 'closeAsk': ui.ask=null; break;
     case 'undo': doUndo(); return;
+    case 'micAll': var nA=0; livePeople().forEach(function(q){ var g=Sx.groupOf(q); if((g==='bro'||g==='ms') && q.active!==false){ q.roles=q.roles||[]; if(q.roles.indexOf('mic')<0){ q.roles.push('mic'); nA++; } } });
+      var tA=today(); monthKeys().forEach(function(k){ var MM=D.months[k]; if(!MM.history && MM.weeks.some(function(x){ return x.date>=tA; })) Sx.autoAssign(D,k,{keepFilled:true}); });
+      changed(); toast('전도인 · 봉사의 종 '+nA+'명을 마이크에 체크하고 채웠어요'); break;
     case 'slipOpen': var tS=today(), wsS=M.weeks, iS=0; for(var q=0;q<wsS.length;q++){ if(meetingDay(wsS[q])>=tS && slipsFor(wsS[q]).length){ iS=q; break; } } ui.slip={w:iS}; break;
     case 'closeSlip': ui.slip=null; break;
     case 'slipOne': saveSlips('one','week',+el.dataset.i); return;
@@ -2900,6 +2929,10 @@ document.addEventListener('change', function(ev){
     case 'setCong': D.settings.cong=el.value.trim(); break;
     case 'wwd': ui.wwd=+el.value; return;
     case 'openSepCb': setOpenMode(el.checked?'separate':'chair', true); break;
+    case 'micCb':
+      D.settings.mic=el.checked; Sx.syncMic(D); var tM=today(), nM=0;
+      if(el.checked) monthKeys().forEach(function(k){ var MM=D.months[k]; if(MM.history || !MM.weeks.some(function(x){ return x.date>=tM; })) return; nM+=Sx.autoAssign(D,k,{keepFilled:true}).filled; });
+      toast(el.checked?'마이크 임명을 넣었어요'+(nM?' · '+nM+'칸 채웠어요':''):'마이크 임명을 뺐어요'); break;
     case 'dateCb': D.settings.dateMode=el.checked?'meeting':'monday'; var mvN=regroupMonths(); if(mvN && !D.months[ui.month]) ui.month=monthKeys().slice(-1)[0]; if(mvN) setTimeout(function(){ toast(mvN+'개 주를 날짜에 맞는 달로 옮겼어요'); },1600); toast(el.checked?'날짜를 모임 요일 날짜로 보여 줘요':'날짜를 그 주 월요일로 보여 줘요'); break;
     case 'themeCb': D.settings.themes=el.checked; var rn=retitleAll(); toast((el.checked?'연설·토의에 주제 제목을 써요':'연설·토의는 형식만 써요')+(rn?'':' · 교재 내용이 있는 주부터 적용돼요')); break;
     case 'rname':
