@@ -618,6 +618,13 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
       if (bad && !opts.all) return;
       if (bad) ok = false;
       var st = stats(p.id, role, week.date, events, role === 'student' ? ptypeOf(part) : null);
+      var whyNot = [];   // 맡을 수 없는 이유 (모두)
+      if (p.active === false) whyNot.push('배정 꺼짐');
+      if (ROLE[role] && ROLE[role].male && genderOf(p) !== 'M') whyNot.push('형제만 하는 파트');
+      else if ((p.roles || []).indexOf(role) < 0) whyNot.push('자격 미체크');
+      if (gender && genderOf(p) !== gender) whyNot.push('성별 다름');
+      if ((p.away || []).indexOf(week.date) >= 0) whyNot.push('불참 날짜');
+      st.whyNot = whyNot;
       st.person = p;
       st.avoid = bad;
       st.eligible = ok;
@@ -700,13 +707,18 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
         if (!pid) { if ((slot !== 'openPrayer' || (data.settings && data.settings.openPrayer === 'separate')) && !(p.lock && p.lock[slot])) out[key] = '빈칸'; return; }
         var person = pm[pid];
         if (!person || person.deleted) { out[key] = '명단 없음'; return; }
-        if (used[pid] > 1) out[key] = '같은 주 중복';
-        else if ((person.away || []).indexOf(week.date) >= 0) out[key] = '불참 날짜';
-        else if ((person.roles || []).indexOf(role) < 0) out[key] = '자격 미체크';
-        else if (slot === 'asst' && p.main && pm[p.main] && !pm[p.main].deleted && avoids(pm[p.main], person)) out[key] = '짝 금지';
-        else if (slot === 'asst' && KINDS[p.kind].sameGender && p.main && pm[p.main] && !pm[p.main].deleted && genderOf(pm[p.main]) !== genderOf(person)) out[key] = '성별 다름';
-        else if (events && SCHOOL_R[role] && person.schoolGap > 1 && schoolTooSoon(person, week.date, events)) out[key] = '학생 파트 ' + person.schoolGap + '주 간격 안 됨';
-        else if (events && person.minGap > 1 && events.some(function (e) { return e.pid === pid && e.date !== week.date && Math.abs(daysBetween(e.date, week.date)) < person.minGap * 7; })) out[key] = person.minGap + '주 간격 안 됨';
+        // 안 맞는 조건을 모두 모아서 보여 줌
+        var why = [];
+        if (used[pid] > 1) why.push('같은 주 중복');
+        if (person.active === false) why.push('배정 꺼짐');
+        if ((person.away || []).indexOf(week.date) >= 0) why.push('불참 날짜');
+        if (ROLE[role] && ROLE[role].male && genderOf(person) !== 'M') why.push('형제만 하는 파트');
+        else if ((person.roles || []).indexOf(role) < 0) why.push('자격 미체크');
+        if (slot === 'asst' && p.main && pm[p.main] && !pm[p.main].deleted && avoids(pm[p.main], person)) why.push('짝 금지');
+        if (slot === 'asst' && KINDS[p.kind].sameGender && p.main && pm[p.main] && !pm[p.main].deleted && genderOf(pm[p.main]) !== genderOf(person)) why.push('성별 다름');
+        if (events && SCHOOL_R[role] && person.schoolGap > 1 && schoolTooSoon(person, week.date, events)) why.push('학생 파트 ' + person.schoolGap + '주 간격 안 됨');
+        if (events && person.minGap > 1 && events.some(function (e) { return e.pid === pid && e.date !== week.date && Math.abs(daysBetween(e.date, week.date)) < person.minGap * 7; })) why.push(person.minGap + '주 간격 안 됨');
+        if (why.length) out[key] = why.join(' · ');
       });
     });
     return out;
@@ -1209,11 +1221,13 @@ function renderPicker(){
   list.forEach(function(c){
     var tags='';
     if(!bestShown && c.eligible && !c.busy && !c.gapShort && !c.schoolShort){ tags+='<span class="tag best">추천</span>'; bestShown=true; }
+    // 안 맞는 조건은 모두 보여 줌
     if(c.busy) tags+='<span class="tag w">이번 주 다른 배정</span>';
-    else if(c.gapShort) tags+='<span class="tag w">'+c.gap+'주 간격 안 됨</span>';
-    else if(c.schoolShort) tags+='<span class="tag w">학생 파트 '+c.schoolGap+'주마다</span>';
+    if(c.gapShort) tags+='<span class="tag w">'+c.gap+'주 간격 안 됨</span>';
+    if(c.schoolShort) tags+='<span class="tag w">학생 파트 '+c.schoolGap+'주마다</span>';
     if(c.avoid) tags+='<span class="tag w">짝 금지</span>';
-    else if(!c.eligible) tags+='<span class="tag w">자격 밖</span>';
+    (c.whyNot||[]).forEach(function(t){ tags+='<span class="tag w">'+esc(t)+'</span>'; });
+    if(!c.eligible && !c.avoid && !(c.whyNot||[]).length) tags+='<span class="tag w">자격 밖</span>';
     var meta=[];
     meta.push(c.lastRole?'이 역할 '+weeksAgo(c.lastRole,w.date)+' ('+wd(c.lastRole)+')':'이 역할 기록 없음');
     if(c.nextRole) meta.push('다음 '+wd(c.nextRole)+' 예정');
