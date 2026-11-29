@@ -556,7 +556,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
   // 한 사람에 대한 점수와 근거 계산
   function stats(pid, role, date, events, ptype) {
     var dRole = Infinity, dAny = Infinity, recent = 0, lastRole = null, lastAny = null, nextRole = null, roleCount = 0;
-    var exactYear = 0, load = 0, lastPair = null, lastPairDate = null, lastPairType = null, typeYear = 0;   // 1년 안 같은 역할 횟수, 반년 안 전체 횟수, 마지막 실연/보조
+    var exactYear = 0, load = 0, lastPair = null, lastPairDate = null, lastType = null, lastTypeDate = null, typeYear = 0;   // 1년 안 같은 역할 횟수, 반년 안 전체 횟수, 마지막 실연/보조
     for (var i = 0; i < events.length; i++) {
       var e = events[i];
       if (e.pid !== pid || e.date === date) continue;
@@ -566,8 +566,10 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
       if (ad <= 28) recent++;
       if (ad <= 182) load++;
       if (e.role === role && ad <= 365) exactYear++;
-      if (diff > 0 && (e.role === 'student' || e.role === 'assistant') && (!lastPairDate || e.date > lastPairDate)) { lastPairDate = e.date; lastPair = e.role; lastPairType = e.ptype || null; }
-      if (ptype && (e.role === 'student' || e.role === 'assistant') && e.ptype === ptype && ad <= 365) typeYear++;
+      if (diff > 0 && (e.role === 'student' || e.role === 'assistant') && (!lastPairDate || e.date > lastPairDate)) { lastPairDate = e.date; lastPair = e.role; }
+      // 과제 종류는 학생으로 한 것만 셈 (보조는 빼고)
+      if (e.role === 'student' && diff > 0 && (!lastTypeDate || e.date > lastTypeDate)) { lastTypeDate = e.date; lastType = e.ptype || null; }
+      if (ptype && e.role === 'student' && e.ptype === ptype && ad <= 365) typeYear++;
       if (diff > 0 && (!lastAny || e.date > lastAny)) lastAny = e.date;
       if (fam(e.role) === fam(role)) {
         roleCount++;
@@ -584,9 +586,9 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
     var alt = 0;
     if ((role === 'student' || role === 'assistant') && lastPair) alt = lastPair === role ? -30 : 30;
     score += alt;
-    // 과제 종류도 골고루: 1년 동안 같은 종류를 많이 했거나, 바로 지난번과 같은 종류면 뒤로
-    if (ptype && (role === 'student' || role === 'assistant')) score -= 8 * typeYear + (lastPairType === ptype ? 25 : 0);
-    return { score: score, alt: alt, lastPair: lastPair, lastPairType: lastPairType, typeYear: typeYear, exactYear: exactYear, load: load, dRole: dRole, dAny: dAny, recent: recent, lastRole: lastRole, lastAny: lastAny, nextRole: nextRole, roleCount: roleCount };
+    // 과제 종류도 골고루 (학생 기준): 1년 동안 학생으로 같은 종류를 많이 했거나, 지난번 학생 과제와 같은 종류면 뒤로
+    if (ptype && role === 'student') score -= 8 * typeYear + (lastType === ptype ? 25 : 0);
+    return { score: score, alt: alt, lastPair: lastPair, lastType: lastType, typeYear: typeYear, exactYear: exactYear, load: load, dRole: dRole, dAny: dAny, recent: recent, lastRole: lastRole, lastAny: lastAny, nextRole: nextRole, roleCount: roleCount };
   }
 
   // 후보 순위 (자동 배정과 선택 창이 같은 기준을 씀)
@@ -615,7 +617,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
       var bad = (slot === 'main' || slot === 'asst') && other && avoids(p, pm[other]);
       if (bad && !opts.all) return;
       if (bad) ok = false;
-      var st = stats(p.id, role, week.date, events, (role === 'student' || role === 'assistant') ? ptypeOf(part) : null);
+      var st = stats(p.id, role, week.date, events, role === 'student' ? ptypeOf(part) : null);
       st.person = p;
       st.avoid = bad;
       st.eligible = ok;
@@ -1217,7 +1219,7 @@ function renderPicker(){
     if(c.nextRole) meta.push('다음 '+wd(c.nextRole)+' 예정');
     meta.push(c.lastAny?'최근 배정 '+weeksAgo(c.lastAny,w.date):'최근 배정 없음');
     if(c.recent) meta.push('앞뒤 4주 '+c.recent+'회');
-    if(c.lastPair && (pk.s==='main'||pk.s==='asst') && p.kind==='demo') meta.push('지난번 '+(c.lastPair==='student'?'실연':'보조')+(c.lastPairType?' · '+c.lastPairType:''));
+    if(c.lastPair && (pk.s==='main'||pk.s==='asst') && p.kind==='demo') meta.push('지난번 '+(c.lastPair==='student'?'실연':'보조')); if(pk.s==='main' && c.lastType) meta.push('지난 학생 과제: '+c.lastType);
     h+='<button class="cand'+(p[pk.s]===c.person.id?' cur':'')+(c.busy||!c.eligible?' dim':'')+(c.eligible?'':' inel')+'" data-act="choose" data-id="'+c.person.id+'" data-name="'+esc(c.person.name)+'"'+(!c.eligible&&!ui.showAll?' hidden':'')+'><span class="n">'+esc(c.person.name)+
       '</span><span>'+tags+'</span><span class="m">'+esc(meta.join(' · '))+'</span></button>';
   });
