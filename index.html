@@ -261,6 +261,7 @@ table.plist .sw{display:inline-flex;gap:4px;align-items:center;font-size:12px}
 .exportbar{margin-top:16px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px}
 .exportbar .eh{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:10px;font-family:var(--font-ui);font-size:15px}
 .exportbar .ebtns{display:flex;flex-wrap:wrap;gap:8px}
+.fsctl{display:inline-flex;gap:6px;align-items:center;font-size:13px}.fsctl .btn{padding:4px 10px}.fsctl b{min-width:3.2em;text-align:center;font-variant-numeric:tabular-nums}
 .exportbar .ebtns .btn{padding:9px 16px;font-size:14px}
 .btn:disabled{opacity:.5;cursor:wait}
 .pq{display:flex;gap:6px;padding:10px 12px 4px}
@@ -1059,9 +1060,13 @@ function renderPlan(){
   }
   if(st.filled){
     var prs=pairOf(ui.month), nextK=prs.length>1, pair=ui.expPair!==false && nextK, pages=pdfPages();
-    var card=isCard(), pgLabel=card?[].concat.apply([],pages).map(function(k){return +k.slice(5,7)+'월'}).join(' / '):pages.map(function(pg){return pg.map(function(k){return +k.slice(5,7)}).join('·')+'월'}).join(' / ');
+    var card=isCard(), fs=sheetFs(card?'card':'table'), pgLabel=card?[].concat.apply([],pages).map(function(k){return +k.slice(5,7)+'월'}).join(' / '):pages.map(function(pg){return pg.map(function(k){return +k.slice(5,7)}).join('·')+'월'}).join(' / ');
     h+='<section class="exportbar" aria-label="계획표 내보내기"><div class="eh"><b>계획표 저장 · 인쇄</b>'+
       '<span class="seg gseg" aria-label="계획표 형식"><button data-act="sheetStyle" data-v="table" aria-pressed="'+!card+'">기존 표 형식</button><button data-act="sheetStyle" data-v="card" aria-pressed="'+card+'">주별 카드 형식</button></span>'+
+      '<span class="fsctl" role="group" aria-label="임명표 글자 크기"><span class="note">글자 크기</span>'+
+        '<button class="btn" data-act="sheetFs" data-v="-1" aria-label="글자 작게"'+(fs<=FS_MIN?' disabled':'')+'>가－</button><b>'+fs+'%</b>'+
+        '<button class="btn" data-act="sheetFs" data-v="1" aria-label="글자 크게"'+(fs>=FS_MAX?' disabled':'')+'>가＋</button>'+
+        (fs!==100?'<button class="btn" data-act="sheetFs" data-v="0">원래대로</button>':'')+'</span>'+
       (nextK?'<span class="seg gseg"><button data-act="expPair" data-v="0" aria-pressed="'+!pair+'">'+mlabel(ui.month)+'만</button><button data-act="expPair" data-v="1" aria-pressed="'+pair+'">'+prs.map(function(k){return +k.slice(5,7)}).join('·')+'월 함께</button></span>':'')+'</div>'+
       '<div class="ebtns"><button class="btn primary" data-act="savePdf"'+(ui.busy?' disabled':'')+'>PDF 저장'+(pair&&(pages.length>1||card)?' ('+pgLabel+')':'')+'</button>'+
       '<button class="btn" data-act="savePng"'+(ui.busy?' disabled':'')+'>이미지 저장</button>'+
@@ -2279,7 +2284,7 @@ function sheetHtml(keys){
     });
     return h+'</div>';
   };
-  return '<div class="ps"><div class="cap">'+esc((D.settings.cong?D.settings.cong+' 회중 · ':'')+(D.settings.title||''))+'</div><div class="wrap2">'+keys.map(col).join('')+'</div></div>';
+  return '<div class="ps"'+fsAttr('table')+'><div class="cap">'+esc((D.settings.cong?D.settings.cong+' 회중 · ':'')+(D.settings.title||''))+'</div><div class="wrap2">'+keys.map(col).join('')+'</div></div>';
 }
 /* 새 형식: 주별 카드 (한 달 한 장 · 두 칸씩, 남는 주는 아래에 넓게) */
 var CARD_CSS='.pc{background:#fff;color:#111;font-family:"Malgun Gothic","맑은 고딕","Apple SD Gothic Neo","Noto Sans KR",sans-serif;width:900px;min-height:1272px;display:flex;flex-direction:column;border:1px solid #999;-webkit-print-color-adjust:exact;print-color-adjust:exact}'+
@@ -2294,6 +2299,12 @@ var CARD_CSS='.pc{background:#fff;color:#111;font-family:"Malgun Gothic","맑은
   '.pc .s2{margin-bottom:12px}.pc .liv{flex:1;display:flex;flex-direction:column}.pc .liv .cb{margin-top:auto;padding-top:10px}'+
   '.pc .sk{flex:1;display:flex;align-items:center;justify-content:center;color:#666;font-size:16px;min-height:220px}'+
   '.pc .ft{display:flex;justify-content:space-between;font-size:12px;padding:4px 10px}';
+/* 계획표 글자 크기: 모든 글자 크기에 var(--fs)를 곱해 두고, .ps/.pc에 --fs만 넣으면 미리 보기·PDF·이미지·인쇄가 함께 바뀜 (형식마다 따로 저장) */
+function fsVar(css){ return css.replace(/font-size:([\d.]+)px/g,'font-size:calc($1px * var(--fs,1))'); }
+SHEET_CSS=fsVar(SHEET_CSS); CARD_CSS=fsVar(CARD_CSS);
+var FS_MIN=70, FS_MAX=160, FS_STEP=10;
+function sheetFs(style){ var v=D.settings.sheetFs&&D.settings.sheetFs[style]; return v>=FS_MIN&&v<=FS_MAX?v:100; }
+function fsAttr(style){ var v=sheetFs(style); return v===100?'':' style="--fs:'+(v/100)+'"'; }
 function isCard(){ return D.settings.sheetStyle==='card'; }
 function cardTitle(){ var t=(D.settings.title||'').replace(/\s*계획표\s*$/,'').trim(); return t||'그리스도인 생활과 봉사'; }
 function weekRange(d){
@@ -2354,7 +2365,7 @@ function cardWide(w){
   return '<div class="wide"><div class="wk l">'+cardHead(w,o,true)+cardTop(w,o)+'</div><div class="wk">'+cardBottom(w,o)+'</div></div>';
 }
 function cardPage(k){
-  var ws=D.months[k].weeks, n=ws.length, even=n-(n%2), h='<div class="pc"><div class="ttl">'+esc(cardTitle())+'</div><div class="grid">';
+  var ws=D.months[k].weeks, n=ws.length, even=n-(n%2), h='<div class="pc"'+fsAttr('card')+'><div class="ttl">'+esc(cardTitle())+'</div><div class="grid">';
   for(var i=0;i<even;i++) h+=cardWeek(ws[i], i%2===0?'l':'');
   if(n%2) h+=cardWide(ws[n-1]);
   return h+'</div><div class="ft"><span>('+today().replace(/-/g,'.')+')</span><span>'+esc(D.settings.cong?D.settings.cong+' 회중':'')+'</span></div></div>';
@@ -2887,6 +2898,12 @@ document.addEventListener('click', function(ev){
     case 'expPair': ui.expPair=el.dataset.v==='1'; break;
     case 'planView': ui.planView=el.dataset.v; if(el.dataset.v!=='edit'){ D.settings.sheetStyle=el.dataset.v; changed(); } break;
     case 'sheetStyle': D.settings.sheetStyle=el.dataset.v==='card'?'card':'table'; if(ui.planView && ui.planView!=='edit') ui.planView=D.settings.sheetStyle; changed(); toast(el.dataset.v==='card'?'주별 카드 형식으로 저장·인쇄해요':'기존 표 형식으로 저장·인쇄해요'); break;
+    case 'sheetFs':
+      // 지금 고른 형식의 글자 크기만 바꿈. 편집 화면이었다면 바뀐 모양이 보이도록 미리 보기로 넘어감
+      var fk=isCard()?'card':'table', fd=+el.dataset.v, fv=fd===0?100:Math.min(FS_MAX, Math.max(FS_MIN, sheetFs(fk)+fd*FS_STEP));
+      D.settings.sheetFs=Object.assign({}, D.settings.sheetFs); D.settings.sheetFs[fk]=fv;
+      if(!ui.planView || ui.planView==='edit') ui.planView=fk;
+      changed(); toast((fk==='card'?'주별 카드 형식':'기존 표 형식')+' 글자 크기 '+fv+'%'); break;
     case 'print':
       var pairP=exportKeys();
       var pw=window.open('','_blank'); if(!pw){ toast('팝업이 막혀 있어요. “인쇄용 파일 저장”을 쓰세요'); return; }
