@@ -60,7 +60,7 @@ function parseWorkbook(html) {
       if (/성경 낭독/.test(name)) { const rm = /\(\s*\d+\s*분\s*\)\s*([^(]+?)\s*(\(|$)/.exec(body); if (rm) out.rd = rm[1].trim(); } // 예: 겔 3:16-27
       out.s1.push(min);
     }
-    else if (sec === 2) out.s2.push([name, min]);
+    else if (sec === 2) out.s2.push([name, min, label]); // label: 실연 · 연설 · 토의 … (연설이면 형제만)
     else if (/회중 성서 연구/.test(name)) { out.cbs = min || 30; const cm = /\(\s*\d+\s*분\s*\)\s*(.+)$/.exec(body); if (cm) out.cbsRef = cm[1].trim().slice(0, 60); } // 예: 「용하」 20장
     else if (/봉사 강연/.test(name)) out.co = [name, min || 30];
     else out.s3.push([name, min, label]);
@@ -68,7 +68,7 @@ function parseWorkbook(html) {
   // 노래 번호: 제목이나 본문 어디에 있든 순서대로 (시작 · 중간 · 마치는 노래)
   for (const sm of text(art).matchAll(/노래\s*(\d{1,3})(?!\d)/g)) if (out.songs.length < 3) out.songs.push(+sm[1]);
   if (!out.s2.length && !out.s3.length) return null;
-  out.v = 3;
+  out.v = 4;
   return out;
 }
 
@@ -83,7 +83,7 @@ for (let i = 0; i < BACK + MAX_AHEAD && missing < STOP_AFTER; i++) {
   const { year: y, week: w } = isoWeekOf(d);
   const monday = isoWeekMonday(y, w);
   const future = monday >= isoWeekMonday(isoWeekOf(now).year, isoWeekOf(now).week);
-  if (data.weeks[monday] && data.weeks[monday].v === 3) { missing = 0; continue; } // 이미 있음
+  if (data.weeks[monday] && data.weeks[monday].v === 4) { missing = 0; continue; } // 이미 있음
   try {
     const page = await get(`${BASE}/ko/wol/meetings/r8/lp-ko/${y}/${w}`);
     const link = /href="(\/ko\/wol\/d\/r8\/lp-ko\/\d+)"[^>]*class="[^"]*pub-mwb/.exec(page);
@@ -99,7 +99,7 @@ for (let i = 0; i < BACK + MAX_AHEAD && missing < STOP_AFTER; i++) {
 }
 // 교재가 없는데 그 뒤의 주는 교재가 있으면 = 기념식 주간 (생활과 봉사 집회가 없음)
 const lastBook = Object.keys(data.weeks).filter(k => !data.weeks[k].memorial).sort().pop();
-for (const m of noBook) if (lastBook && m < lastBook && !data.weeks[m]) { data.weeks[m] = { memorial: true, v: 3 }; added++; console.log(m, '기념식 주간'); }
+for (const m of noBook) if (lastBook && m < lastBook && !data.weeks[m]) { data.weeks[m] = { memorial: true, v: 4 }; added++; console.log(m, '기념식 주간'); }
 // 지난 지 6개월 넘은 주는 정리
 const cut = new Date(now); cut.setUTCMonth(cut.getUTCMonth() - 6);
 for (const k of Object.keys(data.weeks)) if (k < cut.toISOString().slice(0, 10)) delete data.weeks[k];

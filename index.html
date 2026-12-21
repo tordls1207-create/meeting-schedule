@@ -376,6 +376,10 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
     reading: { label: '성경 낭독', sec: 1, main: 'reading' },
     demo: { label: '학생 과제 (보조자 있음)', sec: 2, main: 'student', asst: 'assistant', sameGender: true },
     studentTalk: { label: '학생 연설 (형제 혼자)', sec: 2, main: 'studentTalk' },
+    // 봉사 구역 토의 (예: 뭐라고 말할 것입니까?): 생활 파트 자격이 있는 장로 · 봉사의 종만
+    svcDiscuss: { label: '토의 (장로 · 봉사의 종)', sec: 2, main: 'living', groups: ['elder', 'ms'] },
+    // 사회자의 연설 (예: 제자가 되도록 돕기): 그 주 사회자가 함. 따로 배정하지 않고 사회자 이름을 따라감
+    chairTalk: { label: '사회자의 연설', sec: 2, followChair: true },
     living: { label: '생활 파트', sec: 3, main: 'living' },
     cbs: { label: '회중 성서 연구', sec: 3, main: 'cbs', asst: 'cbsReader' },
     prayer: { label: '마치는 기도', sec: 4, main: 'prayer' },
@@ -557,6 +561,20 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
     return true;
   }
 
+  // 파트에 구분 제한이 있으면 (예: 장로 · 봉사의 종만) 그 구분인지
+  function groupOk(person, part) {
+    var g = part && KINDS[part.kind] && KINDS[part.kind].groups;
+    return !g || g.indexOf(groupOf(person)) >= 0;
+  }
+  // 사회자의 연설 파트: 그 주 사회자 이름을 그대로 따라감 (📌 고정한 칸은 그대로)
+  function syncChairTalk(week) {
+    if (!week || !week.parts) return;
+    var ch = week.parts.filter(function (p) { return p.kind === 'chair'; })[0];
+    week.parts.forEach(function (p) {
+      if (p.kind === 'chairTalk' && !(p.lock && p.lock.main)) p.main = ch ? ch.main || null : null;
+    });
+  }
+
   // 한 사람에 대한 점수와 근거 계산
   function stats(pid, role, date, events, ptype) {
     var dRole = Infinity, dAny = Infinity, recent = 0, lastRole = null, lastAny = null, nextRole = null, roleCount = 0;
@@ -615,7 +633,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
     var out = [];
     people.forEach(function (p) {
       if (p.deleted) return;
-      var ok = eligible(p, role, { gender: gender, date: week.date });
+      var ok = eligible(p, role, { gender: gender, date: week.date }) && groupOk(p, part);
       if (!ok && !opts.all) return;
       if (p.id === other) return;
       var bad = (slot === 'main' || slot === 'asst') && other && avoids(p, pm[other]);
@@ -627,6 +645,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
       if (ROLE[role] && ROLE[role].male && genderOf(p) !== 'M') whyNot.push('형제만 하는 파트');
       else if ((p.roles || []).indexOf(role) < 0) whyNot.push('자격 미체크');
       if (gender && genderOf(p) !== gender) whyNot.push('성별 다름');
+      if (!groupOk(p, part)) whyNot.push('장로 · 봉사의 종만');
       if ((p.away || []).indexOf(week.date) >= 0) whyNot.push('불참 날짜');
       st.whyNot = whyNot;
       st.person = p;
@@ -708,6 +727,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
           } else empty++;
         });
       });
+      syncChairTalk(w);
     });
     return { filled: filled, empty: empty };
   }
@@ -734,6 +754,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
         if ((person.away || []).indexOf(week.date) >= 0) why.push('불참 날짜');
         if (ROLE[role] && ROLE[role].male && genderOf(person) !== 'M') why.push('형제만 하는 파트');
         else if ((person.roles || []).indexOf(role) < 0) why.push('자격 미체크');
+        if (!groupOk(person, p)) why.push('장로 · 봉사의 종만');
         var mateId = slot === 'asst' ? p.main : slot === 'main' && slotRole(p, 'asst') ? p.asst : null, mate = mateId && pm[mateId] && !pm[mateId].deleted ? pm[mateId] : null;   // 짝 (학생 ↔ 보조자)
         if (mate && avoids(mate, person)) why.push('짝 금지');
         if (mate && KINDS[p.kind].sameGender && genderOf(mate) !== genderOf(person)) why.push('성별 다름');
@@ -749,7 +770,7 @@ textarea.copy{width:100%;height:220px;font-size:12px;border:1px solid var(--line
     ROLES: ROLES, ROLE: ROLE, KINDS: KINDS, GROUPS: GROUPS, GROUP: GROUP, groupOf: groupOf, parseRoster: parseRoster, DEFAULT_PARTS: DEFAULT_PARTS,
     uid: uid, makePart: makePart, defaultParts: defaultParts, makeMonth: makeMonth, meetingDates: meetingDates,
     slotRole: slotRole, collectEvents: collectEvents, rank: rank, stats: stats, autoAssign: autoAssign,
-    issues: issues, syncMic: syncMic, avoids: avoids, genderOf: genderOf, SCHOOL_R: SCHOOL_R, SLOTS: SLOTS, isNeedsPart: isNeedsPart, daysBetween: daysBetween, personMap: personMap, mulberry32: mulberry32
+    issues: issues, syncMic: syncMic, syncChairTalk: syncChairTalk, groupOk: groupOk, avoids: avoids, genderOf: genderOf, SCHOOL_R: SCHOOL_R, SLOTS: SLOTS, isNeedsPart: isNeedsPart, daysBetween: daysBetween, personMap: personMap, mulberry32: mulberry32
   };
 });
 
@@ -792,7 +813,16 @@ var PROG_URL='https://tordls1207-create.github.io/meeting-schedule/programs.json
 var PROG=null;
 function mondayKey(d){ var t=new Date(d+'T00:00:00Z'); t.setUTCDate(t.getUTCDate()-((t.getUTCDay()+6)%7)); return t.toISOString().slice(0,10); }
 function progFor(w){ return (PROG && PROG[mondayKey(w.date)]) || null; }
-function s2Kind(name){ var pre=S2_PRESETS.filter(function(x){return x[0]===name})[0]; var who=pre?pre[2]:(/연설/.test(name)?'talk':'pair'); return who==='talk'?'studentTalk':'demo'; }
+// label: 교재에서 시간 뒤에 적힌 형식 (예: “우리의 신앙 설명하기 (5분) 연설.” → 연설 = 형제 혼자 하는 학생 연설)
+//        “제자가 되도록 돕기 (2분) 사회자의 연설.” → 사회자가 함, “뭐라고 말할 것입니까? (5분) 토의.” → 장로 · 봉사의 종
+var WHO_KIND={pair:'demo',solo:'demo',talk:'studentTalk',discuss:'svcDiscuss',chair:'chairTalk'};
+var S2_KINDS=['demo','studentTalk','svcDiscuss','chairTalk'];
+function s2Kind(name, label){
+  var lb=String(label||'').trim();
+  if(/^사회자의?\s*연설$/.test(lb)) return 'chairTalk';
+  if(lb==='연설') return 'studentTalk';
+  if(lb==='토의') return 'svcDiscuss';
+  var pre=S2_PRESETS.filter(function(x){return x[0]===name})[0]; var who=pre?pre[2]:(/연설/.test(name)?'talk':'pair'); return WHO_KIND[who]||'demo'; }
 // 생활 파트 제목: 주제 대신 형식만 (예: 토의 (15분), 동영상 및 토의 (15분)), 회중의 필요는 그대로
 function useThemes(){ return !!D.settings.themes; }
 function talkTitle(pg){ var min=(pg.s1&&pg.s1[0])||10; return joinTitle(useThemes()&&pg.t1?pg.t1:'연설', min); }
@@ -809,7 +839,7 @@ function applyProgram(w, pg){
   var out=[keep('chair')||Sx.makePart('chair','사회')];
   [['talk','연설'],['gems','영적 보물 찾기'],['reading','성경 낭독']].forEach(function(x,i){
     var p=keep(x[0])||Sx.makePart(x[0],x[1]); p.title=i===0?talkTitle(pg):joinTitle(x[1], (pg.s1&&pg.s1[i])||splitTitle(p.title).min); out.push(p); });
-  (pg.s2||[]).forEach(function(it){ var kind=s2Kind(it[0]);
+  (pg.s2||[]).forEach(function(it){ var kind=s2Kind(it[0], it[2]);
     var p=take(function(q){ return q.sec===2 && q.kind===kind; })||Sx.makePart(kind,'',2); p.title=joinTitle(it[0],it[1]); p.noAsst=false; out.push(p); });
   (pg.s3||[]).forEach(function(it){
     var p=take(function(q){ return q.kind==='living'; })||Sx.makePart('living','',3); p.title=livingTitle(it); out.push(p); });
@@ -829,7 +859,10 @@ function applyProgramsToMonth(k, onlyNew){
     var pg=progFor(w); if(!pg) return;
     if(onlyNew && w.date<t) return;
     if(pg.memorial){ applyProgram(w,pg); n++; return; }
-    if(onlyNew && w.prog===mondayKey(w.date)){
+    // 이미 맞춘 주라도 야외 봉사 파트 종류가 교재와 다르면 (예: 실연이던 파트가 연설로 확인됨) 다시 맞춤
+    var s2Now=w.parts.filter(function(q){ return q.sec===2 && S2_KINDS.indexOf(q.kind)>=0; }).map(function(q){ return q.kind; }).join(',');
+    var s2Want=(pg.s2||[]).map(function(it){ return s2Kind(it[0], it[2]); }).join(',');
+    if(onlyNew && w.prog===mondayKey(w.date) && s2Now===s2Want){
       // 이미 맞춘 주: 제목만 새 방식으로 바꿈 (배정은 그대로)
       var ch=false, tk=w.parts.filter(function(q){return q.kind==='talk'})[0];
       if(tk){ var nt=talkTitle(pg); if(tk.title!==nt){ tk.title=nt; ch=true; } }
@@ -929,6 +962,7 @@ async function fsWrite(){
 function fsTime(){ if(!FS.last) return ''; var t=FS.last; return ' '+t.getHours()+':'+('0'+t.getMinutes()).slice(-2); }
 
 function changed(){
+  Object.keys(D.months||{}).forEach(function(k){ (D.months[k].weeks||[]).forEach(Sx.syncChairTalk); });   // 사회자의 연설 = 그 주 사회자
   D.savedAt = new Date().toISOString();
   var lsFail=false;
   try{ localStorage.setItem(LS_KEY, JSON.stringify(D)); }catch(e){ lsFail=true; }
@@ -1143,6 +1177,9 @@ function renderWeek(w,wi){
     h+='<div class="c title"><span class="t">'+esc(p.title)+'</span></div>';
     if(p.kind==='manual'){
       h+='<div class="c mainc"><button class="nm'+(p.text?'':' empty')+'" data-act="pick" data-w="'+wi+'" data-p="'+pi+'" data-s="main">'+esc(p.text||'＋ 이름 입력')+'</button></div><div class="c"></div>';
+    } else if(p.kind==='chairTalk'){
+      // 사회자의 연설: 사회자를 바꾸면 같이 바뀜
+      h+='<div class="c mainc"><span class="nm asst" title="사회자가 해요. 사회자를 바꾸면 같이 바뀌어요">'+esc(p.main&&people[p.main]?people[p.main].name:'사회자')+'</span></div><div class="c"></div>';
     } else {
       h+='<div class="c mainc">'+nameBtn(w,wi,p,pi,'main',iss)+'</div>';
       h+='<div class="c asstc">'+(Sx.slotRole(p,'asst')?nameBtn(w,wi,p,pi,'asst',iss):'')+'</div>';
@@ -1154,11 +1191,11 @@ function renderWeek(w,wi){
 }
 
 /* 주별 파트 맞추기 */
-var S2_PRESETS=[['대화 시작하기',3,'pair'],['관심이 자라도록 돕기',4,'pair'],['제자가 되도록 돕기',5,'pair'],['우리의 신앙 설명하기',5,'pair'],['연설',5,'talk'],['뭐라고 말할 것입니까?',5,'talk']];
-var WHO=[['pair','실연 + 보조자'],['solo','혼자 실연'],['talk','형제 연설']];
+var S2_PRESETS=[['대화 시작하기',3,'pair'],['관심이 자라도록 돕기',4,'pair'],['제자가 되도록 돕기',5,'pair'],['우리의 신앙 설명하기',5,'pair'],['연설',5,'talk'],['뭐라고 말할 것입니까?',5,'discuss']];
+var WHO=[['pair','실연 + 보조자'],['solo','혼자 실연'],['talk','형제 연설'],['discuss','장로·종 토의'],['chair','사회자 연설']];
 function splitTitle(t){ var m=/^(.*?)\s*\((\d+)분\)\s*$/.exec(t||''); return m?{name:m[1],min:+m[2]}:{name:t||'',min:null}; }
 function joinTitle(n,m){ n=(n||'').trim(); return m?n+' ('+m+'분)':n; }
-function whoOf(p){ return p.kind==='studentTalk'?'talk':(p.noAsst?'solo':'pair'); }
+function whoOf(p){ return p.kind==='studentTalk'?'talk':p.kind==='svcDiscuss'?'discuss':p.kind==='chairTalk'?'chair':(p.noAsst?'solo':'pair'); }
 function isCoPart(p){ return p.kind==='manual' && /봉사 강연/.test(p.title); }
 function weekType(w){ return w.skip?'none':(w.parts.some(isCoPart)?'co':'normal'); }
 function wedWeek(){ return D.months[ui.month].weeks[ui.wed]; }
@@ -2663,8 +2700,8 @@ document.addEventListener('click', function(ev){
     case 'wedDone': M.ready=true; ui.wed=null; changed(); toast('파트를 다 맞췄어요. 이제 “자동 배정”을 누르세요'); break;
     case 'wedType': setWeekType(wedWeek(), el.dataset.v); changed(); break;
     case 'wedWho':
-      x=wedWeek().parts[+el.dataset.p]; var who=el.dataset.v, nk=who==='talk'?'studentTalk':'demo';
-      if(x.kind!==nk){ x.kind=nk; clearSlots(x); }
+      x=wedWeek().parts[+el.dataset.p]; var who=el.dataset.v, nk=WHO_KIND[who]||'demo';
+      if(x.kind!==nk){ x.kind=nk; clearSlots(x); Sx.syncChairTalk(wedWeek()); }
       x.noAsst = who==='solo'; if(x.noAsst){ x.asst=null; if(x.lock) x.lock.asst=false; }
       changed(); break;
     case 'wedDel': wedWeek().parts.splice(+el.dataset.p,1); changed(); break;
@@ -2990,7 +3027,7 @@ document.addEventListener('change', function(ev){
       if(el.value==='custom'){ ui.wedCustom=o.id; ui.wedFocus='wt'+o.id; render(); return; }
       var pr=S2_PRESETS[+el.value]; ui.wedCustom=null;
       o.title=joinTitle(pr[0],pr[1]);
-      var nk2=pr[2]==='talk'?'studentTalk':'demo'; if(o.kind!==nk2){ o.kind=nk2; clearSlots(o); } if(nk2==='demo') o.noAsst=false;
+      var nk2=WHO_KIND[pr[2]]||'demo'; if(o.kind!==nk2){ o.kind=nk2; clearSlots(o); Sx.syncChairTalk(wedWeek()); } if(nk2==='demo') o.noAsst=false;
       break;
     case 'statFrom': ui.stat.from=el.value; ui.stat.preset='custom'; if(!ui.stat.to) ui.stat.to=el.value; if(ui.stat.to<ui.stat.from) ui.stat.to=el.value; render(); return;
     case 'statTo': ui.stat.to=el.value; ui.stat.preset='custom'; if(!ui.stat.from) ui.stat.from=el.value; if(ui.stat.from>ui.stat.to) ui.stat.from=el.value; render(); return;
